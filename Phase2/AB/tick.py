@@ -29,6 +29,8 @@ import settings
 from state import DayState, Lock, day_state
 from xfer import Sftp, XferError
 
+XFERS = ("sftp", "curl")
+
 HERE = Path(__file__).resolve().parent
 SIDE = "AB"
 
@@ -226,18 +228,32 @@ def try_folder(cfg, folder, xf, log) -> int:
     return 0
 
 
+def make_xfer(cfg):
+    """The way to the transfer server local_settings.py asks for: XFER
+    "sftp" (paramiko) or "curl" (HTTPS), with what each needs set."""
+    how = str(cfg.get("XFER") or "sftp").lower()
+    if how not in XFERS:
+        raise settings.SettingError(
+            f"XFER is {cfg.get('XFER')!r}: \"sftp\" or \"curl\"")
+    settings.require(cfg, "ACCOUNT", "PASSWORD",
+                     "SFTP_HOST" if how == "sftp" else "BASE_URL")
+    if how == "curl":
+        from curl_xfer import Curl
+        return Curl(cfg)
+    return Sftp(cfg)
+
+
 def main(argv) -> int:
     if "--self-test" in argv:
         return self_test()
     try:
         cfg = settings.load()
-        settings.require(cfg, "SFTP_HOST", "SFTP_ACCOUNT", "SFTP_KEY")
+        xf = make_xfer(cfg)
     except settings.SettingError as e:
         print(f"XX  {e}", file=sys.stderr)
         return 2
     now = dt.datetime.now().replace(microsecond=0)
     log = logs.Log(Path(cfg["LOG_DIR"]) / f"phase2-{now:%Y%m%d}.log")
-    xf = Sftp(cfg)
     try:
         if "--try" in argv:
             return try_folder(cfg, argv[argv.index("--try") + 1], xf, log)
@@ -267,11 +283,12 @@ def main(argv) -> int:
         log.fail(str(e) or "an option is missing its value")
         return 2
     finally:
+        xf.close()
         log.close()
 
 
 def self_test() -> int:
-    from xfer import FakeSftp
+    from xfer import fake_connect
     ok = True
 
     def check(name, got, want):
@@ -298,11 +315,10 @@ def self_test() -> int:
             "Name,Command,Needs,NotBefore,Until\n"
             "luld_1,python x.py {in:cc},cc,06:30,07:25\n", encoding="utf-8")
         cfg = dict(settings.DEFAULTS, SFTP_HOST="transfer.example.invalid",
-                   SFTP_ACCOUNT="a", SFTP_KEY="C:/k", UPLOAD_DIR="out",
+                   ACCOUNT="a", PASSWORD="p", UPLOAD_DIR="out",
                    CONFIG_DIR=str(t / "config"), STATE_DIR=str(t / "state"),
                    LOG_DIR=str(t / "logs"))
-        srv = FakeSftp(t / "server")
-        xf = Sftp(cfg, srv)
+        xf = Sftp(cfg, fake_connect(t / "server"))
         mails, started = [], []
         mail = lambda s, b: mails.append(s)                 # noqa: E731
         popen = lambda args, **kw: started.append(args)     # noqa: E731
@@ -367,6 +383,26 @@ def self_test() -> int:
         check("a Saturday does nothing",
               (tick(cfg, dt.datetime(2026, 12, 19, 18, 41), xf, log, mail,
                     popen), mails), (0, []))
+
+    print("\nsftp first, curl second")
+    base = dict(settings.DEFAULTS, ACCOUNT="a", PASSWORD="p",
+                SFTP_HOST="h.invalid", BASE_URL="https://h.invalid")
+    check("XFER sftp (the default): Sftp",
+          type(make_xfer(base)).__name__, "Sftp")
+    check("XFER curl: Curl, from curl_xfer.py",
+          type(make_xfer(dict(base, XFER="curl"))).__name__, "Curl")
+    try:
+        make_xfer(dict(base, XFER="ftp"))
+        got = "no error"
+    except settings.SettingError as e:
+        got = str(e)
+    check("anything else is refused", got, "XFER is 'ftp': \"sftp\" or \"curl\"")
+    try:
+        make_xfer(dict(base, PASSWORD=""))
+        got = "no error"
+    except settings.SettingError as e:
+        got = str(e)
+    check("the password is required", got, "PASSWORD not set in local_settings.py")
 
     print("\n" + ("all checks passed" if ok else "SOME CHECKS FAILED"))
     return 0 if ok else 1

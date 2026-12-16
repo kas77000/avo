@@ -2,16 +2,26 @@
 #  the repository is public, so nothing below ever goes into git.
 #  STRICT: a name settings.py does not define is an error.
 
-#  AB's transfer server, over SFTP.  A key, never a password: the tick runs
-#  sftp in batch mode, which cannot type one.
+#  How AB reaches its transfer server: "sftp" (the default, paramiko) or,
+#  if SFTP does not work, "curl" (HTTPS).
+XFER = "sftp"
+
+#  The service account, for either.
+ACCOUNT = "CHANGEME"
+PASSWORD = "CHANGEME"
+
+#  SFTP.
 SFTP_HOST = "CHANGEME"
 SFTP_PORT = "22"
-SFTP_ACCOUNT = "CHANGEME"
-SFTP_KEY = r"C:\path\to\key"
+
+#  curl, only read with XFER = "curl".
+BASE_URL = "https://transfer.example.invalid"   # no trailing slash
+
 UPLOAD_DIR = "CHANGEME"          # found with: python tick.py --try FOLDER
 
 #  Optional.
-#  SFTP_EXE = r"C:\Windows\System32\OpenSSH\sftp.exe"
+#  SFTP_KNOWN_HOSTS = r"C:\path\to\phase2\known_hosts"   # default: state\known_hosts
+#  CURL_EXE = r"C:\Windows\System32\curl.exe"
 #  STATE_DIR = r"C:\path\to\phase2\state"
 #  LOG_DIR = r"C:\path\to\phase2\logs"
 #  PYTHON_EXE = r"C:\path\to\python.exe"

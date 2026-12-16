@@ -31,13 +31,17 @@ sftp -b <batch file> -i <KEY_FILE> -P <PORT> <ACCOUNT>@<HOST>
     put "C:/path/to/file.csv" "<TARGET_PREFIX>file.csv"
 ```
 
-**AB <-> AB's transfer server, SFTP, from AB.** AB's transfer server
-holds what SG sent and takes what AB uploads. AB reached it with curl
-first (a download from SG's folder worked on 2026-12-16); on the same day
-AB got SFTP access, and AB now uses the same `sftp.exe` batch mode as
-Nova, with its own key. Which folder an upload must go to for SG to
-receive it (`in`, `out` or SG's folder) is **not known yet**: it is the
-setting `UPLOAD_DIR`, and `--try` (below) is how it is found.
+**AB <-> AB's transfer server, SFTP, from AB; curl as the second
+option.** AB's transfer server holds what SG sent and takes what AB
+uploads. AB logs in with its service account and password. Windows'
+`sftp.exe` cannot be given a password by a scheduled job, so AB uses
+paramiko (`xfer.py`). The first connection trusts the server's key and
+saves it; a later different key is refused. If SFTP does not work,
+`XFER = "curl"` switches to curl over HTTPS (`curl_xfer.py`, the password
+on curl's standard input, never its command line). A curl download from
+SG's folder worked by hand on 2026-12-16. Which folder an upload must go to
+for SG to receive it (`in`, `out` or SG's folder) is **not known yet**: it
+is the setting `UPLOAD_DIR`, and `--try` (below) is how it is found.
 
 Every host, account, port, key path, folder name and the target ID are
 settings, in files that are never committed. **The repository is public.**
@@ -91,9 +95,10 @@ zip,C:/path/to/inbox,phase1-{YYYYMMDD}.zip,18:15,19:30
   when its modified time is after `From` today.
 - **On AB**, `Folder` is the folder on the transfer server, plus a
   `SaveTo` column: the share folder it is downloaded to. Each tick in the
-  window lists the file on the server (`ls -ln`, to the minute); a time
-  after `From`, and newer than the copy already fetched, is downloaded
-  (to `<name>.part`, renamed when complete). Arrived means downloaded.
+  window asks the server for the file's time (SFTP `stat`, or curl's
+  `Last-Modified`); a time after `From`, and newer than the copy already
+  fetched, is downloaded (to `<name>.part`, renamed when complete).
+  Arrived means downloaded.
 
 A file that comes several times a day (LimitUpDown, TradingData) has one
 row per window: `luld_0730`, `luld_0759`, and so on.
@@ -212,7 +217,7 @@ installs the tick.
 ## Tests
 
 The self-tests run with no network and no clock: the time is passed in, the
-folders are temp folders, and `sftp` is replaced by a stub that
+folders are temp folders, and the SFTP client, `sftp` and `curl` are replaced by stubs that
 records what it was asked and copies the file locally. They cover: the
 delay and the window; a file rewritten in the window sent again; the
 `{YYYYMMDD}` name; arrival per window for a file that comes several times;
@@ -230,7 +235,7 @@ past markets.
 
 - `UPLOAD_DIR`: which folder of AB's transfer server reaches SG (`--try`),
   and where on SG a file from AB lands (Nova's `in.csv` `Folder`).
-- Whether `ls -ln` on AB's transfer server gives each file's time. If
+- Whether AB's transfer server gives each file's time over SFTP. If
   not, AB compares the file's content with the copy last fetched.
 - Whether the hub delivers a file still being written over SFTP. If it
   does, Nova puts `<name>.part` and renames it once complete.

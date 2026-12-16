@@ -14,15 +14,23 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 DEFAULTS = {
-    #  AB's transfer server, over SFTP: a key, never a password.
+    #  How AB reaches its transfer server: "sftp" (xfer.py, paramiko) or,
+    #  when SFTP does not work, "curl" (curl_xfer.py, HTTPS).
+    "XFER": "sftp",
+    #  The service account, for either.
+    "ACCOUNT": "",
+    "PASSWORD": "",
+    #  SFTP: the host and port, and the file its key is kept in once
+    #  trusted on the first connection.
     "SFTP_HOST": "",
     "SFTP_PORT": "22",
-    "SFTP_ACCOUNT": "",
-    "SFTP_KEY": "",
+    "SFTP_KNOWN_HOSTS": str(HERE / "state" / "known_hosts"),
+    #  curl: https://host, no trailing slash, and the exe.
+    "BASE_URL": "",
+    "CURL_EXE": "curl",
     #  The folder of the transfer server that uploads go to.  Found with
     #  `python tick.py --try FOLDER`.
     "UPLOAD_DIR": "",
-    "SFTP_EXE": "sftp",
     #  The three lists, and where the day's state and logs go.
     "CONFIG_DIR": str(HERE / "config"),
     "STATE_DIR": str(HERE / "state"),
@@ -86,7 +94,7 @@ def self_test() -> int:
     m = types.SimpleNamespace(SFTP_HOST="x.invalid", UPLOAD_DIR="out")
     cfg = merge(m)
     check("a set name is taken", cfg["UPLOAD_DIR"], "out")
-    check("an unset one keeps its default", cfg["SFTP_EXE"], "sftp")
+    check("an unset one keeps its default", cfg["XFER"], "sftp")
     try:
         merge(types.SimpleNamespace(UPLAOD_DIR="out"))
         got = "no error"
@@ -94,12 +102,12 @@ def self_test() -> int:
         got = "UPLAOD_DIR" in str(e)
     check("a typo is an error that names it", got, True)
     try:
-        require(cfg, "SFTP_HOST", "SFTP_ACCOUNT")
+        require(cfg, "SFTP_HOST", "ACCOUNT")
         got = "no error"
     except SettingError as e:
         got = str(e)
     check("require names what is missing", got,
-          "SFTP_ACCOUNT not set in local_settings.py")
+          "ACCOUNT not set in local_settings.py")
     print("\n" + ("all checks passed" if ok else "SOME CHECKS FAILED"))
     return 0 if ok else 1
 

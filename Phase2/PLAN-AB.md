@@ -1,6 +1,6 @@
 # Phase2 AB (Python) Implementation Plan
 
-> **Changed after this plan was executed (2026-12-16):** AB reaches its transfer server over SFTP, not curl. `xfer.py` is now `Sftp` (Windows OpenSSH `sftp.exe` in batch mode, a key, `ls -ln` for the file's time) with the same three methods, and the settings are `SFTP_HOST`, `SFTP_PORT`, `SFTP_ACCOUNT`, `SFTP_KEY`, `SFTP_EXE`. The curl code below is the history.
+> **Changed after this plan was executed (2026-12-16):** AB reaches its transfer server over SFTP first, with paramiko and the service account's password (`xfer.py`, `Sftp`), and curl second (`curl_xfer.py`, the code of Task 4 below), chosen by `XFER = "sftp" | "curl"`. Settings: `XFER`, `ACCOUNT`, `PASSWORD`, `SFTP_HOST`, `SFTP_PORT`, `SFTP_KNOWN_HOSTS`, `BASE_URL`, `CURL_EXE`.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
