@@ -124,6 +124,34 @@ luld_0730,"python limit_up_down.py && python tick.py --send luld_0730",nova_inpu
 `tick.py --send <name>` sends one `out` row now. The tick still covers it:
 if that upload failed, the next tick retries it.
 
+## The runs, and what each needs
+
+Seven runs a day. What each reads comes from its own settings
+(`local_settings.py.example` / `settings.r.example`), and every input that
+lives on Nova today makes an SG -> AB `out` row:
+
+| Side | Run | Times a day | Reads | From SG (Nova `out` -> AB `in`) | Sends |
+|---|---|---|---|---|---|
+| AB | `Phase0/AB/LimitUpDown` | 3 | the CrossCode; `TSR_DIR`: `spol_JKT.tsr` and India's `in-nse_drv.stra`, `in-bse_drv.stra`; kdb; B-PIPE | `CrossCode.csv`, the three ATS files | `limitUpDown.csv` |
+| AB | `Phase0/AB/TradingData` | 2 | the CrossCode; the MSCI mapping, the open-auction override, the HKEX CAS list, the NSE and BSE CAS lists (each optional); kdb | `CrossCode.csv` and those five files | `TradingData.csv` |
+| AB | `Phase1/AB/extract.py` | 1, 18:15 | the CrossCode; kdb | `CrossCode.csv` | `phase1-YYYYMMDD.zip` |
+| Nova | `Phase1/Nova/historical.r` | 1 | the zip; Nova's own CrossCode and config | - | - |
+
+- **LimitUpDown takes every venue whose cutoff has passed** when it runs
+  (`limit_up_down.py:1289`), so its three runs need no argument: each
+  covers the venues up to its time. The three windows are set in
+  `jobs.csv`, after the cutoffs they are meant to catch.
+- **LimitUpDown and TradingData copy their file to the environments**
+  (`OUT_TEST`/`OUT_PILOT`/`OUT_PROD`, `OUTPUT_PATH`). On AB those paths are
+  the outgoing folder the `out` rows read; Nova then copies what arrives
+  into its Test, Pilot and Prod folders, with one `copy` job per arrival
+  in its `jobs.csv` (`cmd /c copy /y {in:luld_1} <folder>`). No code.
+- **A job waits only for what is in its `Needs`.** Every input is an `in`
+  row, so a missing one is always an alert. One left out of `Needs` (for
+  example a file that rarely changes, or one TradingData treats as
+  optional) does not hold the job: it runs on the last copy fetched, as
+  it does today.
+
 ## The chain
 
 | Side | Step |
