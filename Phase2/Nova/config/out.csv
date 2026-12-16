@@ -1,0 +1,10 @@
+Name,Folder,File,DelayMin,From,Until
+crosscode,C:/path/to/crosscode,CrossCode.csv,10,05:00,06:30
+tsr_jkt,C:/path/to/ats_share,spol_JKT.tsr,10,05:00,06:30
+stra_nse,C:/path/to/ats_share,in-nse_drv.stra,10,05:00,06:30
+stra_bse,C:/path/to/ats_share,in-bse_drv.stra,10,05:00,06:30
+msci,C:/path/to/inputs,msci_mapping.csv,10,05:00,06:30
+auction,C:/path/to/inputs,open_auction_override.csv,10,05:00,06:30
+hkex_cas,C:/path/to/inputs,hkex_cas.txt,10,05:00,06:30
+nse_cas,C:/path/to/inputs,nse_cas.txt,10,05:00,06:30
+bse_cas,C:/path/to/inputs,bse_cas.txt,10,05:00,06:30

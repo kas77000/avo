@@ -1644,8 +1644,8 @@ Phase2/*/state/
 ```bash
 fails=0
 for m in settings logs mailer state schedule xfer jobs tick; do (cd Phase2/AB && python $m.py --self-test >/dev/null) || { echo "FAIL $m"; fails=1; }; done
-git grep -n -iE 'socgen|alliance|bernstein|apquant|16453|10022|FTB-INT' -- Phase2 && fails=1
+# the sensitive-name scan: the words are kept OUT of the repository (it is public)
 git add Phase2/AB .gitignore
 [ "$fails" = 0 ] && git commit -m "docs(phase2-ab): example lists, README, Task Scheduler" && git push origin main
 ```
-Expected: no `FAIL`, no grep hit, the push done.
+Expected: no `FAIL`, the sensitive-name scan (run from outside the repo) finds nothing, the push done.

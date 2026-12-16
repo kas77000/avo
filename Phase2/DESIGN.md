@@ -1,6 +1,7 @@
 # Phase2 design: files between AB and SG, on a schedule
 
-Status: agreed with the user on 2026-12-16; not built yet.
+Status: agreed with the user on 2026-12-16; built the same day
+(`AB/`, `Nova/`; the plans are `PLAN-AB.md` and `PLAN-Nova.md`).
 
 ## What changes
 
@@ -237,3 +238,5 @@ past markets.
 - Whether the hub delivers a file still being written over SFTP. If it
   does, Nova puts `<name>.part` and renames it once complete.
 - The times of the Nova files LULD and TD need, and of each LULD/TD window.
+- That a job started by a tick keeps running once the tick has ended,
+  under Task Scheduler: start a long job and watch it finish.

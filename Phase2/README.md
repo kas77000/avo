@@ -26,5 +26,5 @@ The work, from `TODO LIST NOVA.txt`:
 - Find out why Australia does not work.
 - Dispatch the one-line trades of past markets.
 
-The transfer and the watchdogs are designed in `DESIGN.md` (agreed
-2026-12-16, not built yet). The other items get their own design.
+The transfer and the watchdogs are designed in `DESIGN.md` and built in
+`AB/` and `Nova/` (2026-12-16); each folder's README says how to install it. The other items get their own design.

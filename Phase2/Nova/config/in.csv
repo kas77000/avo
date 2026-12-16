@@ -1,0 +1,7 @@
+Name,Folder,File,From,Until
+luld_1,C:/path/to/from_ab,limitUpDown.csv,07:00,07:35
+luld_2,C:/path/to/from_ab,limitUpDown.csv,07:36,09:15
+luld_3,C:/path/to/from_ab,limitUpDown.csv,09:16,11:00
+td_1,C:/path/to/from_ab,TradingData.csv,07:00,07:35
+td_2,C:/path/to/from_ab,TradingData.csv,07:36,11:00
+zip,C:/path/to/from_ab,phase1-{YYYYMMDD}.zip,18:15,19:30
