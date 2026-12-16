@@ -163,6 +163,17 @@ python extract.py --for "luld|td"            only what limit_up_down.r and
   is read again (see below). Combine it with `--date` for a past day.
 - equity_master and the tick ladders always come from `EQUITY_MASTER_SERVER`,
   at the newest equity_master date on or before the trade date.
+  equity_master keeps only its last few days, so a past `--date` day may
+  have none. Then the run takes equity_master's **oldest** date after the
+  day, the closest there is, and says so:
+
+  ```
+  !!  equity_master has no date on or before 2026-12-10; using its oldest, 2026-12-12: the sym links, MicCodes and the PX_LAST of names with no trade are that day's
+  ```
+
+  For Historical that changes nothing that matters: the sym links and
+  MicCodes barely move, and `historical.r` never reads a close's price.
+  `limit_up_down.r` and `trading_data.r` refuse a zip that old anyway.
 
 **When:** after 18:30 HKT, once every market in the universe has closed and
 its closing trades are in qatt. The last is India, whose closing session

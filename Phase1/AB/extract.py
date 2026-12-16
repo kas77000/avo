@@ -24,7 +24,9 @@ quote are read from the RDB (QATT_RDB_SERVER), which holds today only and
 has no date column.  --date reads the HDB (QATT_SERVER): the newest
 partition on or before that date, as qatt_export did.  equity_master and
 the tick ladders always come from EQUITY_MASTER_SERVER, at the newest
-equity_master date on or before the day.
+equity_master date on or before the day.  equity_master keeps only its last
+few days, so a past day may have none: then its oldest date after the day,
+with a !! line.
 
 THE UNIVERSE IS THE CROSSCODE, filtered to our markets: a row is kept when
 its Bloomberg exchange code is in config/close_conditions.csv, whatever its
@@ -864,6 +866,10 @@ def build(cfg, date, conns, log, today=None, markets=None, conditions=None,
     master_date = qattsource.resolve_master_date(
         em, day, days_back=(today - day).days)
     log.kv("equity_master date", master_date)
+    if master_date > day:
+        log.warn(f"equity_master has no date on or before {day}; using "
+                 f"its oldest, {master_date}: the sym links, MicCodes "
+                 f"and the PX_LAST of names with no trade are that day's")
     rp.trade_date = day
     rp.run = {"source": source, "equity_master date": str(master_date),
               "time field": qattsource.TIME_FIELD,
@@ -1503,10 +1509,10 @@ def self_test() -> int:
 
     class FakeEm:
         def __init__(self, equity=EQUITY_ROWS, client_fails=False,
-                     date=em_date):
+                     date=em_date, after=None):
             self.equity, self.asked = equity, []
             self.client_fails, self.days_back = client_fails, None
-            self.date = date
+            self.date, self.after = date, after
 
         def __call__(self, q, *args):
             self.asked.append(q)
@@ -1517,6 +1523,9 @@ def self_test() -> int:
             if q == qattsource.MAXDATE_SERVER_Q:
                 self.days_back = args[0]
                 return self.date
+            if q in (qattsource.MINDATE_CLIENT_Q,
+                     qattsource.MINDATE_SERVER_Q):
+                return self.after
             s = set(args[-1]) if args else set()
             for query, col in ((qattsource.MASTER_BPIPE_Q, "sym_bpipe"),
                                (qattsource.MASTER_MBPIPE_Q, "sym_mbpipe"),
@@ -2136,6 +2145,21 @@ def self_test() -> int:
         em = FakeEm(client_fails=True)
         run(tmp, None, em=em)
         check("an RDB run asks for today's, .z.D-0", em.days_back, 0)
+
+    print("\na past day older than every equity_master date")
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Caught()
+        out = run(tmp, D(2026, 9, 25), log=log,
+                  em=FakeEm(date=None, after=D(2026, 9, 27)))
+        check("the zip is written, with the oldest date after the day",
+              (out.name, "equity_master date,2026-09-27"
+               in members(out)[MANIFEST]),
+              ("phase1-20260925.zip", True))
+        check("and a !! line says so",
+              [ln.split(":")[0] for ln in log.lines
+               if "no date on or before" in ln],
+              ["!!  equity_master has no date on or before 2026-09-25; "
+               "using its oldest, 2026-09-27"])
 
     print("\nmarket by market, resumable")
 

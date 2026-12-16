@@ -109,6 +109,12 @@ PARTITIONS_ALT_Q = ".Q.PV"
 MAXDATE_CLIENT_Q = "{[d] exec max date from equity_master where date<=d}"
 MAXDATE_SERVER_Q = ("{[n] exec max date from equity_master "
                     "where date<=.z.D-n}")
+#  equity_master keeps only its last few days: a past day (--date) has no
+#  date on or before it.  Then the oldest date after it, the closest there
+#  is, asked the same two ways.
+MINDATE_CLIENT_Q = "{[d] exec min date from equity_master where date>d}"
+MINDATE_SERVER_Q = ("{[n] exec min date from equity_master "
+                    "where date>.z.D-n}")
 
 #  NO `$ CAST ON THE SYM LIST.  This module used to carry one, with a comment
 #  claiming it made a symbol vector out of a list of strings.  It does not:
@@ -676,7 +682,9 @@ def _as_date(value):
 
 
 def resolve_master_date(conn, requested, days_back=1, log=None):
-    """The most recent equity_master date on or before the one asked for.
+    """The most recent equity_master date on or before the one asked for;
+    if it has none (it keeps only its last few days, so a past day has
+    none), its oldest date after it.  The caller sees which by comparing.
 
     BOTH WAYS OF ASKING ARE TRIED.  Sending the bound as a python date is
     the obvious way and it is the way that died on 'type in LimitUpDown on
@@ -687,6 +695,10 @@ def resolve_master_date(conn, requested, days_back=1, log=None):
     errors = []
     attempts = ((f"client date {requested}", MAXDATE_CLIENT_Q, requested),
                 (f"server .z.D-{days_back}", MAXDATE_SERVER_Q,
+                 int(days_back)),
+                (f"client date after {requested}", MINDATE_CLIENT_Q,
+                 requested),
+                (f"server date after .z.D-{days_back}", MINDATE_SERVER_Q,
                  int(days_back)))
     for how, query, arg in attempts:
         try:
@@ -695,17 +707,17 @@ def resolve_master_date(conn, requested, days_back=1, log=None):
             errors.append(f"{how}: {str(e).splitlines()[0]}")
             continue
         if got is None:
-            errors.append(f"{how}: no partition on or before the bound")
-            say(f"      {how}: null - no partition on or before the bound")
+            errors.append(f"{how}: no date")
+            say(f"      {how}: null - no date")
             continue
         say(f"      {how}: got {got}")
         return got
 
     NL = chr(10)
     raise SystemExit(NL.join(
-        [f"equity_master has no usable date on or before {requested}."]
+        [f"equity_master has no usable date, before or after {requested}."]
         + ["    " + e for e in errors]
-        + ["  BOTH ways of asking failed, so this is most likely the SCHEMA",
+        + ["  EVERY way of asking failed, so this is most likely the SCHEMA",
            "  rather than the client: `date` may not be a q date column at",
            "  all.  Run",
            "      python ../LimitUpDown/other/em_probe.py "
@@ -1208,8 +1220,22 @@ def self_test() -> int:
     check("so does a null answer, which is not an error but is not a date",
           resolve_master_date(c, day), day)
 
+    later = dt.date(2026, 9, 10)
+    c = FakeConn({MAXDATE_CLIENT_Q: None, MAXDATE_SERVER_Q: None,
+                  MINDATE_CLIENT_Q: later})
+    check("no date on or before a past day: the oldest date after it",
+          resolve_master_date(c, day), later)
+
+    c = FakeConn({MAXDATE_CLIENT_Q: None, MAXDATE_SERVER_Q: None,
+                  MINDATE_CLIENT_Q: RuntimeError("type"),
+                  MINDATE_SERVER_Q: later})
+    check("and that is asked both ways too", resolve_master_date(c, day),
+          later)
+
     c = FakeConn({MAXDATE_CLIENT_Q: RuntimeError("type"),
-                  MAXDATE_SERVER_Q: RuntimeError("type")})
+                  MAXDATE_SERVER_Q: RuntimeError("type"),
+                  MINDATE_CLIENT_Q: RuntimeError("type"),
+                  MINDATE_SERVER_Q: RuntimeError("type")})
     try:
         resolve_master_date(c, day)
         got = "no exit"
@@ -1225,7 +1251,8 @@ def self_test() -> int:
            if q.startswith("{")], [])
     check("and they are the only two sent bare; every other query takes an "
           "argument, which is what makes pykx apply it",
-          [q for q in (MAXDATE_CLIENT_Q, MAXDATE_SERVER_Q, MASTER_BPIPE_Q,
+          [q for q in (MAXDATE_CLIENT_Q, MAXDATE_SERVER_Q,
+                       MINDATE_CLIENT_Q, MINDATE_SERVER_Q, MASTER_BPIPE_Q,
                        MASTER_MBPIPE_Q, MASTER_SYM_Q, ticks_q(),
                        live_ticks_q(), ticks_q(None, list(("sym", TIME_FIELD)
                                                           + TICK_FIELDS)),

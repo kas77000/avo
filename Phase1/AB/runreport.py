@@ -109,7 +109,8 @@ class RunReport:
         elif self.status == "PARTIAL":
             tail = f"PARTIAL - {len(self.missing)} markets still to do"
         else:
-            first = self.first_fail() or "no zip written"
+            #  First line only: a mail header refuses a line break.
+            first = (self.first_fail() or "no zip written").splitlines()[0]
             tail = "FAILED - " + (first if len(first) <= 120
                                   else first[:117] + "...")
         return f"{head}: {tail}"
@@ -238,6 +239,12 @@ def self_test() -> int:
     check("FAILED, with the first XX line, cut to 120",
           (r.subject()[:53], len(r.subject().split(": ", 1)[1]) - 9),
           ("[Phase1] extract 2026-09-28: FAILED - the quote table", 120))
+    r3 = RunReport(today=dt.date(2026, 9, 29))
+    r3.status = "FAILED"
+    r3.capture("XX", "equity_master has no usable date.\n    client: no")
+    check("a multi-line XX: its first line only, no line break",
+          r3.subject(), "[Phase1] extract 2026-09-29: FAILED - "
+          "equity_master has no usable date.")
     r2 = RunReport(today=dt.date(2026, 9, 29))
     r2.status = "FAILED"
     check("no trade date yet: today's", r2.subject(),
