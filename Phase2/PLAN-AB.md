@@ -1,5 +1,7 @@
 # Phase2 AB (Python) Implementation Plan
 
+> **Changed after this plan was executed (2026-12-16):** AB reaches its transfer server over SFTP, not curl. `xfer.py` is now `Sftp` (Windows OpenSSH `sftp.exe` in batch mode, a key, `ls -ln` for the file's time) with the same three methods, and the settings are `SFTP_HOST`, `SFTP_PORT`, `SFTP_ACCOUNT`, `SFTP_KEY`, `SFTP_EXE`. The curl code below is the history.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** `Phase2/AB/tick.py`, run every minute on AB, uploads the files AB sends to SG, downloads the files SG sends to AB, starts the jobs whose inputs are in, and mails an alert when anything is late or fails.

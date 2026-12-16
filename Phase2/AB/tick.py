@@ -27,7 +27,7 @@ import mailer
 import schedule
 import settings
 from state import DayState, Lock, day_state
-from xfer import Curl, XferError
+from xfer import Sftp, XferError
 
 HERE = Path(__file__).resolve().parent
 SIDE = "AB"
@@ -68,14 +68,14 @@ def _alert(state, kind, name, what, label, body, log, mail, act):
     mail(f"[Phase2] {SIDE} {label}", body)
 
 
-def send_one(cfg, row, day, curl, state, log, force=False, now=None) -> bool:
+def send_one(cfg, row, day, xf, state, log, force=False, now=None) -> bool:
     path = Path(row.folder) / schedule.fill(row.file, day)
     mt = _mtime(path)
     if mt is None:
         log.warn(f"out {row.name}: {path} does not exist")
         return False
     try:
-        curl.upload(path, cfg["UPLOAD_DIR"], path.name)
+        xf.upload(path, cfg["UPLOAD_DIR"], path.name)
     except XferError as e:
         state.add("out", row.name, "send-failed", str(e)[:200])
         log.warn(f"out {row.name}: {e}")
@@ -85,10 +85,10 @@ def send_one(cfg, row, day, curl, state, log, force=False, now=None) -> bool:
     return True
 
 
-def _fetch(cfg, row, day, curl, state, log, act) -> bool:
+def _fetch(cfg, row, day, xf, state, log, act) -> bool:
     """True when a new copy arrived (and was saved)."""
     name = schedule.fill(row.file, day)
-    exists, lm = curl.last_modified(row.folder, name)
+    exists, lm = xf.last_modified(row.folder, name)
     if not exists:
         return False
     dest = Path(row.save_to) / name
@@ -101,15 +101,15 @@ def _fetch(cfg, row, day, curl, state, log, act) -> bool:
         if not act:
             log.info(f"would download {row.name}: {name} ({s})")
             return False
-        curl.download(row.folder, name, dest)
+        xf.download(row.folder, name, dest)
         state.add("in", row.name, "arrived", s)
         log.ok(f"in {row.name}: {name} ({s}) -> {dest}")
         return True
     if not act:
-        log.info(f"would download {row.name}: {name} (no Last-Modified)")
+        log.info(f"would download {row.name}: {name} (no file time)")
         return False
     new = dest.with_name(dest.name + ".new")
-    curl.download(row.folder, name, new)
+    xf.download(row.folder, name, new)
     if dest.is_file() and _sha(dest) == _sha(new):
         new.unlink()
         return False
@@ -119,7 +119,7 @@ def _fetch(cfg, row, day, curl, state, log, act) -> bool:
     return True
 
 
-def tick(cfg, now, curl, log, mail, popen=None, act=True) -> int:
+def tick(cfg, now, xf, log, mail, popen=None, act=True) -> int:
     day = now.date()
     if not schedule.workday(day):
         log.info(f"{day} is a {day:%A}: nothing to do")
@@ -135,7 +135,7 @@ def tick(cfg, now, curl, log, mail, popen=None, act=True) -> int:
         path = Path(row.folder) / schedule.fill(row.file, day)
         if schedule.out_due(row, day, now, _mtime(path), state):
             if act:
-                failed |= not send_one(cfg, row, day, curl, state, log)
+                failed |= not send_one(cfg, row, day, xf, state, log)
             else:
                 log.info(f"would send {row.name}: {path}")
         if schedule.out_late(row, day, now, state):
@@ -146,7 +146,7 @@ def tick(cfg, now, curl, log, mail, popen=None, act=True) -> int:
     for row in ins:
         if schedule.in_check_due(row, day, now, state):
             try:
-                _fetch(cfg, row, day, curl, state, log, act)
+                _fetch(cfg, row, day, xf, state, log, act)
             except XferError as e:
                 log.warn(f"in {row.name}: {e}")
                 failed = True
@@ -200,7 +200,7 @@ def run_job(cfg, name, now, log, runner=None) -> int:
     return rc
 
 
-def try_folder(cfg, folder, curl, log) -> int:
+def try_folder(cfg, folder, xf, log) -> int:
     now = dt.datetime.now()
     name = f"phase2-try-{now:%Y%m%d-%H%M%S}.txt"
     with tempfile.TemporaryDirectory() as tmp:
@@ -208,14 +208,14 @@ def try_folder(cfg, folder, curl, log) -> int:
         local.write_text(f"Phase2 --try from AB at {now:%Y-%m-%d %H:%M:%S}\n",
                          encoding="utf-8")
         try:
-            curl.upload(local, folder, name)
+            xf.upload(local, folder, name)
             log.ok(f"uploaded {name} to {folder}")
-            exists, lm = curl.last_modified(folder, name)
+            exists, lm = xf.last_modified(folder, name)
             log.kv("on the server", "yes" if exists else "NO")
-            log.kv("Last-Modified", lm or "none: the download watchdog "
+            log.kv("file time", lm or "none: the download watchdog "
                    "will compare contents")
             back = Path(tmp) / "back.txt"
-            curl.download(folder, name, back)
+            xf.download(folder, name, back)
             same = back.read_bytes() == local.read_bytes()
             (log.ok if same else log.warn)(
                 f"read back {'the same' if same else 'DIFFERENT'}")
@@ -231,16 +231,16 @@ def main(argv) -> int:
         return self_test()
     try:
         cfg = settings.load()
-        settings.require(cfg, "BASE_URL", "ACCOUNT", "PASSWORD")
+        settings.require(cfg, "SFTP_HOST", "SFTP_ACCOUNT", "SFTP_KEY")
     except settings.SettingError as e:
         print(f"XX  {e}", file=sys.stderr)
         return 2
     now = dt.datetime.now().replace(microsecond=0)
     log = logs.Log(Path(cfg["LOG_DIR"]) / f"phase2-{now:%Y%m%d}.log")
-    curl = Curl(cfg)
+    xf = Sftp(cfg)
     try:
         if "--try" in argv:
-            return try_folder(cfg, argv[argv.index("--try") + 1], curl, log)
+            return try_folder(cfg, argv[argv.index("--try") + 1], xf, log)
         if "--run-job" in argv:
             return run_job(cfg, argv[argv.index("--run-job") + 1], now, log)
         if "--send" in argv:
@@ -252,7 +252,7 @@ def main(argv) -> int:
                 log.fail(f"no out row named {name}")
                 return 2
             st = day_state(cfg["STATE_DIR"], now.date(), lambda: now)
-            return 0 if send_one(cfg, row, now.date(), curl, st, log) else 1
+            return 0 if send_one(cfg, row, now.date(), xf, st, log) else 1
         settings.require(cfg, "UPLOAD_DIR")
         act = "--dry-run" not in argv
         lock = Lock(Path(cfg["STATE_DIR"]) / "tick.lock")
@@ -260,7 +260,7 @@ def main(argv) -> int:
             log.info("another tick is running")
             return 0
         try:
-            return tick(cfg, now, curl, log, _mailer(cfg, log), act=act)
+            return tick(cfg, now, xf, log, _mailer(cfg, log), act=act)
         finally:
             lock.release()
     except (schedule.ConfigError, settings.SettingError, IndexError) as e:
@@ -271,7 +271,7 @@ def main(argv) -> int:
 
 
 def self_test() -> int:
-    from xfer import FakeServer
+    from xfer import FakeSftp
     ok = True
 
     def check(name, got, want):
@@ -281,7 +281,6 @@ def self_test() -> int:
         print(f"  {'ok  ' if good else 'FAIL'}  {name}"
               + ("" if good else f"   got {got!r}, want {want!r}"))
 
-    base = "https://transfer.example.invalid"
     print("tick --self-test\n\na day, end to end, on a fake server")
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
@@ -298,12 +297,12 @@ def self_test() -> int:
         (t / "config/jobs.csv").write_text(
             "Name,Command,Needs,NotBefore,Until\n"
             "luld_1,python x.py {in:cc},cc,06:30,07:25\n", encoding="utf-8")
-        cfg = dict(settings.DEFAULTS, BASE_URL=base, ACCOUNT="a",
-                   PASSWORD="p", UPLOAD_DIR="out",
+        cfg = dict(settings.DEFAULTS, SFTP_HOST="transfer.example.invalid",
+                   SFTP_ACCOUNT="a", SFTP_KEY="C:/k", UPLOAD_DIR="out",
                    CONFIG_DIR=str(t / "config"), STATE_DIR=str(t / "state"),
                    LOG_DIR=str(t / "logs"))
-        srv = FakeServer(t / "server", base)
-        curl = Curl(cfg, srv)
+        srv = FakeSftp(t / "server")
+        xf = Sftp(cfg, srv)
         mails, started = [], []
         mail = lambda s, b: mails.append(s)                 # noqa: E731
         popen = lambda args, **kw: started.append(args)     # noqa: E731
@@ -311,7 +310,7 @@ def self_test() -> int:
         T = lambda h, m: dt.datetime(2026, 12, 16, h, m)    # noqa: E731
 
         def run_at(when, act=True):
-            return tick(cfg, when, curl, log, mail, popen, act)
+            return tick(cfg, when, xf, log, mail, popen, act)
 
         run_at(T(6, 10))
         check("nothing on the server yet: nothing in, no job",
@@ -355,18 +354,18 @@ def self_test() -> int:
         z.unlink()
         cfg2 = dict(cfg, STATE_DIR=str(t / "state2"))
         mails.clear()
-        tick(cfg2, T(19, 16), curl, log, mail, popen)
+        tick(cfg2, T(19, 16), xf, log, mail, popen)
         check("no zip by Until: LATE out, and the CrossCode already there is "
               "fetched again into this fresh state",
               "[Phase2] AB LATE out zip" in mails, True)
-        tick(cfg2, T(19, 17), curl, log, mail, popen)
+        tick(cfg2, T(19, 17), xf, log, mail, popen)
         check("LATE is said once",
               mails.count("[Phase2] AB LATE out zip"), 1)
 
         print("\nthe weekend")
         mails.clear()
         check("a Saturday does nothing",
-              (tick(cfg, dt.datetime(2026, 12, 19, 18, 41), curl, log, mail,
+              (tick(cfg, dt.datetime(2026, 12, 19, 18, 41), xf, log, mail,
                     popen), mails), (0, []))
 
     print("\n" + ("all checks passed" if ok else "SOME CHECKS FAILED"))

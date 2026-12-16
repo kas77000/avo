@@ -14,14 +14,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 DEFAULTS = {
-    #  AB's web transfer server: https://host, no trailing slash.
-    "BASE_URL": "",
-    "ACCOUNT": "",
-    "PASSWORD": "",
+    #  AB's transfer server, over SFTP: a key, never a password.
+    "SFTP_HOST": "",
+    "SFTP_PORT": "22",
+    "SFTP_ACCOUNT": "",
+    "SFTP_KEY": "",
     #  The folder of the transfer server that uploads go to.  Found with
     #  `python tick.py --try FOLDER`.
     "UPLOAD_DIR": "",
-    "CURL_EXE": "curl",
+    "SFTP_EXE": "sftp",
     #  The three lists, and where the day's state and logs go.
     "CONFIG_DIR": str(HERE / "config"),
     "STATE_DIR": str(HERE / "state"),
@@ -82,10 +83,10 @@ def self_test() -> int:
               + ("" if good else f"   got {got!r}, want {want!r}"))
 
     print("settings --self-test\n")
-    m = types.SimpleNamespace(BASE_URL="https://x.invalid", UPLOAD_DIR="out")
+    m = types.SimpleNamespace(SFTP_HOST="x.invalid", UPLOAD_DIR="out")
     cfg = merge(m)
     check("a set name is taken", cfg["UPLOAD_DIR"], "out")
-    check("an unset one keeps its default", cfg["CURL_EXE"], "curl")
+    check("an unset one keeps its default", cfg["SFTP_EXE"], "sftp")
     try:
         merge(types.SimpleNamespace(UPLAOD_DIR="out"))
         got = "no error"
@@ -93,12 +94,12 @@ def self_test() -> int:
         got = "UPLAOD_DIR" in str(e)
     check("a typo is an error that names it", got, True)
     try:
-        require(cfg, "BASE_URL", "ACCOUNT")
+        require(cfg, "SFTP_HOST", "SFTP_ACCOUNT")
         got = "no error"
     except SettingError as e:
         got = str(e)
     check("require names what is missing", got,
-          "ACCOUNT not set in local_settings.py")
+          "SFTP_ACCOUNT not set in local_settings.py")
     print("\n" + ("all checks passed" if ok else "SOME CHECKS FAILED"))
     return 0 if ok else 1
 
