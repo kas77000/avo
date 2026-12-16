@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""The Phase2 tick on AB, run every minute by Task Scheduler.
+
+    python tick.py                 the tick
+    python tick.py --dry-run       what is due, doing nothing
+    python tick.py --send NAME     send one out row now (a job's last step)
+    python tick.py --try FOLDER    upload a test file to FOLDER and read it back
+    python tick.py --run-job NAME  (started by the tick) run one job
+    python tick.py --self-test
+
+See ../DESIGN.md and README.md.  Exit status: 0 done (or nothing to do),
+1 something failed, 2 a bad argument or setting.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+import jobs
+import logs
+import mailer
+import schedule
+import settings
+from state import DayState, Lock, day_state
+from xfer import Curl, XferError
+
+HERE = Path(__file__).resolve().parent
+SIDE = "AB"
+
+
+def _mtime(path: Path):
+    try:
+        return dt.datetime.fromtimestamp(path.stat().st_mtime).replace(
+            microsecond=0)
+    except OSError:
+        return None
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+
+
+def _mailer(cfg, log):
+    def mail(subject, body):
+        if not (cfg.get("SMTP_HOST") and cfg.get("EMAIL_TO")):
+            log.info(f"no mail: SMTP_HOST / EMAIL_TO not set ({subject})")
+            return
+        try:
+            mailer.send(subject, body, cfg["SMTP_HOST"], cfg["EMAIL_FROM"],
+                        cfg["EMAIL_TO"])
+            log.ok(f"mail sent: {subject}")
+        except Exception as e:                              # noqa: BLE001
+            log.warn(f"mail not sent: {e}")
+    return mail
+
+
+def _alert(state, kind, name, what, label, body, log, mail, act):
+    if not act:
+        log.info(f"would alert: {label}")
+        return
+    state.add(kind, name, "alert", what)
+    log.warn(label)
+    mail(f"[Phase2] {SIDE} {label}", body)
+
+
+def send_one(cfg, row, day, curl, state, log, force=False, now=None) -> bool:
+    path = Path(row.folder) / schedule.fill(row.file, day)
+    mt = _mtime(path)
+    if mt is None:
+        log.warn(f"out {row.name}: {path} does not exist")
+        return False
+    try:
+        curl.upload(path, cfg["UPLOAD_DIR"], path.name)
+    except XferError as e:
+        state.add("out", row.name, "send-failed", str(e)[:200])
+        log.warn(f"out {row.name}: {e}")
+        return False
+    state.add("out", row.name, "sent", schedule.stamp(mt))
+    log.ok(f"sent {row.name}: {path.name} ({schedule.stamp(mt)})")
+    return True
+
+
+def _fetch(cfg, row, day, curl, state, log, act) -> bool:
+    """True when a new copy arrived (and was saved)."""
+    name = schedule.fill(row.file, day)
+    exists, lm = curl.last_modified(row.folder, name)
+    if not exists:
+        return False
+    dest = Path(row.save_to) / name
+    if lm is not None:
+        if lm <= schedule.at(day, row.start):
+            return False
+        s = schedule.stamp(lm)
+        if state.last("in", row.name, "arrived") == s:
+            return False
+        if not act:
+            log.info(f"would download {row.name}: {name} ({s})")
+            return False
+        curl.download(row.folder, name, dest)
+        state.add("in", row.name, "arrived", s)
+        log.ok(f"in {row.name}: {name} ({s}) -> {dest}")
+        return True
+    if not act:
+        log.info(f"would download {row.name}: {name} (no Last-Modified)")
+        return False
+    new = dest.with_name(dest.name + ".new")
+    curl.download(row.folder, name, new)
+    if dest.is_file() and _sha(dest) == _sha(new):
+        new.unlink()
+        return False
+    os.replace(new, dest)
+    state.add("in", row.name, "arrived", "sha:" + _sha(dest))
+    log.ok(f"in {row.name}: {name} (new content) -> {dest}")
+    return True
+
+
+def tick(cfg, now, curl, log, mail, popen=None, act=True) -> int:
+    day = now.date()
+    if not schedule.workday(day):
+        log.info(f"{day} is a {day:%A}: nothing to do")
+        return 0
+    outs, ins, jobrows = schedule.load(cfg["CONFIG_DIR"], side="ab")
+    state = (day_state(cfg["STATE_DIR"], day, lambda: now) if act
+             else DayState(Path(cfg["STATE_DIR"]) / f"{day:%Y%m%d}.csv"))
+    if not act:
+        state.path = None              # a dry run records nothing
+    failed = False
+
+    for row in outs:
+        path = Path(row.folder) / schedule.fill(row.file, day)
+        if schedule.out_due(row, day, now, _mtime(path), state):
+            if act:
+                failed |= not send_one(cfg, row, day, curl, state, log)
+            else:
+                log.info(f"would send {row.name}: {path}")
+        if schedule.out_late(row, day, now, state):
+            _alert(state, "out", row.name, "late", f"LATE out {row.name}",
+                   f"{path} was not sent by {row.until:%H:%M}.", log, mail,
+                   act)
+
+    for row in ins:
+        if schedule.in_check_due(row, day, now, state):
+            try:
+                _fetch(cfg, row, day, curl, state, log, act)
+            except XferError as e:
+                log.warn(f"in {row.name}: {e}")
+                failed = True
+        if schedule.in_late(row, day, now, state):
+            _alert(state, "in", row.name, "late", f"LATE in {row.name}",
+                   f"{schedule.fill(row.file, day)} had not arrived in "
+                   f"{row.folder} by {row.until:%H:%M}.", log, mail, act)
+        if schedule.now_in(row, state):
+            _alert(state, "in", row.name, "now-in", f"NOW IN {row.name}",
+                   f"{schedule.fill(row.file, day)} arrived after all: "
+                   f"{state.last('in', row.name, 'arrived')}.", log, mail,
+                   act)
+
+    for job in jobrows:
+        if schedule.job_due(job, day, now, state):
+            if act:
+                jobs.start(job.name, cfg.get("PYTHON_EXE"), HERE / "tick.py",
+                           **({"popen": popen} if popen else {}))
+                state.add("job", job.name, "started")
+                log.ok(f"started job {job.name}")
+            else:
+                log.info(f"would start job {job.name}")
+        what = schedule.job_alert(job, day, now, state)
+        if what == "not-started":
+            _alert(state, "job", job.name, what,
+                   f"JOB {job.name} NOT STARTED",
+                   f"{job.name} had not started by {job.until:%H:%M}: "
+                   f"waiting for {', '.join(job.needs) or 'nothing'}.",
+                   log, mail, act)
+        elif what == "failed":
+            code = state.last("job", job.name, "ended")
+            _alert(state, "job", job.name, what,
+                   f"JOB {job.name} FAILED (exit {code})",
+                   f"{job.command}\nended with exit {code}; its output is in "
+                   f"{cfg['LOG_DIR']}.", log, mail, act)
+    return 1 if failed else 0
+
+
+def run_job(cfg, name, now, log, runner=None) -> int:
+    day = now.date()
+    _outs, ins, jobrows = schedule.load(cfg["CONFIG_DIR"], side="ab")
+    job = next((j for j in jobrows if j.name == name), None)
+    if job is None:
+        log.fail(f"no job named {name} in jobs.csv")
+        return 2
+    command = jobs.fill_command(job.command, jobs.in_paths(ins, day))
+    out = Path(cfg["LOG_DIR"]) / f"phase2-job-{name}-{day:%Y%m%d}.log"
+    rc = jobs.run(command, out, **({"runner": runner} if runner else {}))
+    day_state(cfg["STATE_DIR"], day, dt.datetime.now).add("job", name,
+                                                          "ended", rc)
+    return rc
+
+
+def try_folder(cfg, folder, curl, log) -> int:
+    now = dt.datetime.now()
+    name = f"phase2-try-{now:%Y%m%d-%H%M%S}.txt"
+    with tempfile.TemporaryDirectory() as tmp:
+        local = Path(tmp) / name
+        local.write_text(f"Phase2 --try from AB at {now:%Y-%m-%d %H:%M:%S}\n",
+                         encoding="utf-8")
+        try:
+            curl.upload(local, folder, name)
+            log.ok(f"uploaded {name} to {folder}")
+            exists, lm = curl.last_modified(folder, name)
+            log.kv("on the server", "yes" if exists else "NO")
+            log.kv("Last-Modified", lm or "none: the download watchdog "
+                   "will compare contents")
+            back = Path(tmp) / "back.txt"
+            curl.download(folder, name, back)
+            same = back.read_bytes() == local.read_bytes()
+            (log.ok if same else log.warn)(
+                f"read back {'the same' if same else 'DIFFERENT'}")
+        except XferError as e:
+            log.fail(str(e))
+            return 1
+    log.info(f"now check that {name} reaches SG")
+    return 0
+
+
+def main(argv) -> int:
+    if "--self-test" in argv:
+        return self_test()
+    try:
+        cfg = settings.load()
+        settings.require(cfg, "BASE_URL", "ACCOUNT", "PASSWORD")
+    except settings.SettingError as e:
+        print(f"XX  {e}", file=sys.stderr)
+        return 2
+    now = dt.datetime.now().replace(microsecond=0)
+    log = logs.Log(Path(cfg["LOG_DIR"]) / f"phase2-{now:%Y%m%d}.log")
+    curl = Curl(cfg)
+    try:
+        if "--try" in argv:
+            return try_folder(cfg, argv[argv.index("--try") + 1], curl, log)
+        if "--run-job" in argv:
+            return run_job(cfg, argv[argv.index("--run-job") + 1], now, log)
+        if "--send" in argv:
+            settings.require(cfg, "UPLOAD_DIR")
+            name = argv[argv.index("--send") + 1]
+            outs, _i, _j = schedule.load(cfg["CONFIG_DIR"], side="ab")
+            row = next((o for o in outs if o.name == name), None)
+            if row is None:
+                log.fail(f"no out row named {name}")
+                return 2
+            st = day_state(cfg["STATE_DIR"], now.date(), lambda: now)
+            return 0 if send_one(cfg, row, now.date(), curl, st, log) else 1
+        settings.require(cfg, "UPLOAD_DIR")
+        act = "--dry-run" not in argv
+        lock = Lock(Path(cfg["STATE_DIR"]) / "tick.lock")
+        if act and not lock.acquire():
+            log.info("another tick is running")
+            return 0
+        try:
+            return tick(cfg, now, curl, log, _mailer(cfg, log), act=act)
+        finally:
+            lock.release()
+    except (schedule.ConfigError, settings.SettingError, IndexError) as e:
+        log.fail(str(e) or "an option is missing its value")
+        return 2
+    finally:
+        log.close()
+
+
+def self_test() -> int:
+    from xfer import FakeServer
+    ok = True
+
+    def check(name, got, want):
+        nonlocal ok
+        good = got == want
+        ok = ok and good
+        print(f"  {'ok  ' if good else 'FAIL'}  {name}"
+              + ("" if good else f"   got {got!r}, want {want!r}"))
+
+    base = "https://transfer.example.invalid"
+    print("tick --self-test\n\na day, end to end, on a fake server")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "config").mkdir()
+        (t / "export").mkdir()
+        (t / "config/out.csv").write_text(
+            "Name,Folder,File,DelayMin,From,Until\n"
+            f"zip,{t / 'export'},phase1-{{YYYYMMDD}}.zip,1,18:15,19:15\n",
+            encoding="utf-8")
+        (t / "config/in.csv").write_text(
+            "Name,Folder,File,From,Until,SaveTo\n"
+            f"cc,sg,CrossCode.csv,06:00,07:00,{t / 'share'}\n",
+            encoding="utf-8")
+        (t / "config/jobs.csv").write_text(
+            "Name,Command,Needs,NotBefore,Until\n"
+            "luld_1,python x.py {in:cc},cc,06:30,07:25\n", encoding="utf-8")
+        cfg = dict(settings.DEFAULTS, BASE_URL=base, ACCOUNT="a",
+                   PASSWORD="p", UPLOAD_DIR="out",
+                   CONFIG_DIR=str(t / "config"), STATE_DIR=str(t / "state"),
+                   LOG_DIR=str(t / "logs"))
+        srv = FakeServer(t / "server", base)
+        curl = Curl(cfg, srv)
+        mails, started = [], []
+        mail = lambda s, b: mails.append(s)                 # noqa: E731
+        popen = lambda args, **kw: started.append(args)     # noqa: E731
+        log = logs.Log(stamps=False)
+        T = lambda h, m: dt.datetime(2026, 12, 16, h, m)    # noqa: E731
+
+        def run_at(when, act=True):
+            return tick(cfg, when, curl, log, mail, popen, act)
+
+        run_at(T(6, 10))
+        check("nothing on the server yet: nothing in, no job",
+              (started, list((t / "state").glob("*.csv")) != []),
+              ([], False))
+        (t / "server/sg").mkdir(parents=True)
+        (t / "server/sg/CrossCode.csv").write_text("BloombergCode\n")
+        cc_time = dt.datetime(2026, 12, 16, 6, 30).timestamp()
+        os.utime(t / "server/sg/CrossCode.csv", (cc_time, cc_time))
+        run_at(T(6, 40))
+        check("it arrives: downloaded to SaveTo",
+              (t / "share/CrossCode.csv").read_text(), "BloombergCode\n")
+        check("and the job that needs it starts, once",
+              len(started), 1)
+        run_at(T(6, 41))
+        check("not started twice", len(started), 1)
+
+        st = day_state(t / "state", dt.date(2026, 12, 16))
+        st.add("job", "luld_1", "ended", 4)
+        run_at(T(6, 42))
+        check("a job that ended non-zero is mailed once",
+              mails, ["[Phase2] AB JOB luld_1 FAILED (exit 4)"])
+        run_at(T(6, 43))
+        check("once", len(mails), 1)
+
+        z = t / "export/phase1-20261216.zip"
+        z.write_bytes(b"PK")
+        stamp = dt.datetime(2026, 12, 16, 18, 40).timestamp()
+        os.utime(z, (stamp, stamp))
+        run_at(T(18, 40), act=False)
+        check("a dry run uploads nothing",
+              (t / "server/out/phase1-20261216.zip").exists(), False)
+        run_at(T(18, 41))
+        check("the zip is uploaded DelayMin after it was written",
+              (t / "server/out/phase1-20261216.zip").read_bytes(), b"PK")
+        run_at(T(19, 20))
+        check("sent: no LATE mail", [m for m in mails if "LATE out" in m],
+              [])
+
+        print("\nalerts")
+        z.unlink()
+        cfg2 = dict(cfg, STATE_DIR=str(t / "state2"))
+        mails.clear()
+        tick(cfg2, T(19, 16), curl, log, mail, popen)
+        check("no zip by Until: LATE out, and the CrossCode already there is "
+              "fetched again into this fresh state",
+              "[Phase2] AB LATE out zip" in mails, True)
+        tick(cfg2, T(19, 17), curl, log, mail, popen)
+        check("LATE is said once",
+              mails.count("[Phase2] AB LATE out zip"), 1)
+
+        print("\nthe weekend")
+        mails.clear()
+        check("a Saturday does nothing",
+              (tick(cfg, dt.datetime(2026, 12, 19, 18, 41), curl, log, mail,
+                    popen), mails), (0, []))
+
+    print("\n" + ("all checks passed" if ok else "SOME CHECKS FAILED"))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

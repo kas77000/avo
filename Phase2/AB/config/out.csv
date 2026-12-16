@@ -1,0 +1,7 @@
+Name,Folder,File,DelayMin,From,Until
+luld_1,C:/path/to/phase2/outbox,limitUpDown.csv,0,07:00,07:30
+luld_2,C:/path/to/phase2/outbox,limitUpDown.csv,0,07:31,09:10
+luld_3,C:/path/to/phase2/outbox,limitUpDown.csv,0,09:11,10:55
+td_1,C:/path/to/phase2/outbox,TradingData.csv,0,07:00,07:30
+td_2,C:/path/to/phase2/outbox,TradingData.csv,0,07:31,10:55
+zip,C:/path/to/phase1_export,phase1-{YYYYMMDD}.zip,1,18:15,19:15

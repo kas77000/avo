@@ -1,0 +1,18 @@
+#  Copy to local_settings.py and fill in.  local_settings.py is gitignored:
+#  the repository is public, so nothing below ever goes into git.
+#  STRICT: a name settings.py does not define is an error.
+
+BASE_URL = "https://transfer.example.invalid"   # no trailing slash
+ACCOUNT = "CHANGEME"
+PASSWORD = "CHANGEME"
+UPLOAD_DIR = "CHANGEME"          # found with: python tick.py --try FOLDER
+
+#  Optional.
+#  CURL_EXE = r"C:\Windows\System32\curl.exe"
+#  STATE_DIR = r"C:\path\to\phase2\state"
+#  LOG_DIR = r"C:\path\to\phase2\logs"
+#  PYTHON_EXE = r"C:\path\to\python.exe"
+
+SMTP_HOST = ""
+EMAIL_FROM = ""
+EMAIL_TO = []                     # a list: ["desk@example.invalid"]
