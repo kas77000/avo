@@ -165,8 +165,10 @@ is not sent again; one never sent yet is sent at the first tick. AB looks
 for it on every tick and fetches it whenever the server's time differs
 from the copy kept, which takes the server's time. Never late, never
 mailed. A job may not list one in `Needs` (it may not come today): it runs
-on the last copy, as it does today. Only `CrossCode.csv` is sent in a
-window, because every LULD and TD run needs today's.
+on the last copy, as it does today. Every file SG sends is `*` (the
+user's choice, 2026-12-18): a file not produced one day is no reason to
+hold a run, which uses the latest copy; so the LULD and TD jobs wait on
+nothing and start at their `NotBefore`.
 
 ## The chain
 

@@ -354,6 +354,11 @@ def self_test() -> int:
     check("input in, in the window: start", job_due(job, day, T(7, 5), s),
           True)
     check("before NotBefore: wait", job_due(job, day, T(6, 59), s), False)
+    free = Job("td_1", "x", (), dt.time(7, 0), dt.time(7, 25))
+    e = DayState(None, lambda: T(7, 0))
+    check("no Needs: starts at NotBefore, on the latest copies",
+          (job_due(free, day, T(6, 59), e), job_due(free, day, T(7, 0), e)),
+          (False, True))
     s.add("job", "luld_1", "started")
     check("started: not again", job_due(job, day, T(7, 6), s), False)
     check("running, no alert", job_alert(job, day, T(7, 6), s), None)

@@ -1,5 +1,5 @@
 Name,Folder,File,DelayMin,From,Until
-crosscode,C:/path/to/crosscode,CrossCode.csv,5,05:00,06:45
+crosscode,C:/path/to/crosscode,CrossCode.csv,5,*,*
 tsr_jkt,C:/path/to/crosscode,spol_JKT.tsr,5,*,*
 stra_nse,C:/path/to/dictionaries,in-nse_drv.stra,5,*,*
 stra_bse,C:/path/to/dictionaries,in-bse_drv.stra,5,*,*

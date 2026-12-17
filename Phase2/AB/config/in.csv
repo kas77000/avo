@@ -1,5 +1,5 @@
 Name,Folder,File,From,Until,SaveTo
-crosscode,CHANGEME,CrossCode.csv,05:00,06:55,C:/path/to/common
+crosscode,CHANGEME,CrossCode.csv,*,*,C:/path/to/common
 tsr_jkt,CHANGEME,spol_JKT.tsr,*,*,C:/path/to/Phase0/LimitUpDown/in
 stra_nse,CHANGEME,in-nse_drv.stra,*,*,C:/path/to/Phase0/LimitUpDown/in
 stra_bse,CHANGEME,in-bse_drv.stra,*,*,C:/path/to/Phase0/LimitUpDown/in
