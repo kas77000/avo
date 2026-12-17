@@ -54,6 +54,21 @@ p2_sftp_put <- function(s, local, name, run = system2) {
                                                        paste(msg, collapse = " ")))
 }
 
+# LOG_DIR/transfers-YYYYMMDD.csv: one line per file sent or arrived, the
+# clock time it happened, the file's modified time (on Nova's disk, for a
+# send or a file the hub delivered) and the minutes between the two.
+p2_transfer_log <- function(s, event, name, file, modified, when = Sys.time()) {
+  dir.create(s$LOG_DIR, recursive = TRUE, showWarnings = FALSE)
+  p <- file.path(s$LOG_DIR, paste0("transfers-", format(when, "%Y%m%d"),
+                                   ".csv"))
+  new <- !file.exists(p)
+  mins <- sprintf("%.1f", as.numeric(difftime(when, modified, units = "mins")))
+  cat(if (new) "time,event,name,file,modified,minutes\n",
+      paste(format(when, "%Y-%m-%d %H:%M:%S"), event, name, file,
+            p2_stamp(modified), mins, sep = ","), "\n",
+      file = p, append = TRUE, sep = "")
+}
+
 p2_send_one <- function(s, row, day, st, log, run = system2) {
   name <- p2_fill(row$File, day)
   path <- file.path(row$Folder, name)
@@ -69,6 +84,7 @@ p2_send_one <- function(s, row, day, st, log, run = system2) {
     return(FALSE)
   }
   p2_add(st, "out", row$Name, "sent", p2_stamp(mt))
+  p2_transfer_log(s, "sent", row$Name, name, mt)
   if (p2_on_change(row)) {
     p <- p2_last_sent_path(s, row)
     dir.create(dirname(p), showWarnings = FALSE, recursive = TRUE)
@@ -160,6 +176,7 @@ p2_tick <- function(s, now, log, run = system2, start = p2_start_job,
       if (p2_in_arrived(row, day, mt)) {
         if (act) {
           p2_add(st, "in", row$Name, "arrived", p2_stamp(mt))
+          p2_transfer_log(s, "arrived", row$Name, basename(path), mt)
           log$ok(paste0("in ", row$Name, ": ", path, " (", p2_stamp(mt), ")"))
         } else log$info(paste0("would take as in ", row$Name, ": ", path))
       }
@@ -415,6 +432,14 @@ p2_tick_self_test <- function() {
   check("then sent", length(calls), n + 2)
   tk4(as.POSIXct("2026-12-17 23:59:00"))
   check("never a LATE mail", mails, character(0))
+
+  cat("\nthe transfers log\n")
+  tl <- read.csv(list.files(s$LOG_DIR, "^transfers-", full.names = TRUE)[1],
+                 stringsAsFactors = FALSE)
+  check("one line per send and arrival, with the file's time",
+        c(sort(unique(tl$event)), "2026-12-16 06:10:00" %in% tl$modified),
+        c("arrived", "sent", "TRUE"))
+  check("and the minutes since", all(tl$minutes > 0), TRUE)
 
   cat("\nthe weekend\n")
   check("a Saturday does nothing",

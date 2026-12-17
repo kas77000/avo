@@ -1,7 +1,8 @@
 Name,Folder,File,From,Until
-luld_1,C:/path/to/from_ab,limitUpDown.csv,07:00,07:35
-luld_2,C:/path/to/from_ab,limitUpDown.csv,07:36,09:15
-luld_3,C:/path/to/from_ab,limitUpDown.csv,09:16,11:00
-td_1,C:/path/to/from_ab,TradingData.csv,07:00,07:35
-td_2,C:/path/to/from_ab,TradingData.csv,07:36,11:00
+luld_1,C:/path/to/from_ab,limitUpDown.csv,07:30,07:58
+luld_2,C:/path/to/from_ab,limitUpDown.csv,07:59,09:02
+luld_3,C:/path/to/from_ab,limitUpDown.csv,09:03,10:49
+luld_4,C:/path/to/from_ab,limitUpDown.csv,10:50,11:40
+td_1,C:/path/to/from_ab,TradingData.csv,07:00,07:45
+td_2,C:/path/to/from_ab,TradingData.csv,10:40,11:40
 zip,C:/path/to/from_ab,phase1-{YYYYMMDD}.zip,18:15,19:30

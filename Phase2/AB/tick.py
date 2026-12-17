@@ -70,6 +70,28 @@ def _alert(state, kind, name, what, label, body, log, mail, act):
     mail(f"[Phase2] {SIDE} {label}", body)
 
 
+TRANSFERS_HEADER = "time,event,name,file,modified,minutes\n"
+
+
+def transfer_log(cfg, event, name, file, modified, when=None):
+    """LOG_DIR/transfers-YYYYMMDD.csv: one line per file sent or arrived,
+    the clock time it happened, the file's modified time (on AB's disk for
+    a send, on the transfer server for an arrival) and the minutes between
+    the two: how long a file takes to be sent, or to be seen once on the
+    server."""
+    when = when or dt.datetime.now().replace(microsecond=0)
+    p = Path(cfg["LOG_DIR"]) / f"transfers-{when:%Y%m%d}.csv"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    mins = (f"{(when - modified).total_seconds() / 60:.1f}"
+            if modified else "")
+    new = not p.is_file()
+    with p.open("a", encoding="utf-8", newline="") as fh:
+        if new:
+            fh.write(TRANSFERS_HEADER)
+        fh.write(f"{when:%Y-%m-%d %H:%M:%S},{event},{name},{file},"
+                 f"{schedule.stamp(modified) if modified else ''},{mins}\n")
+
+
 def send_one(cfg, row, day, xf, state, log, force=False, now=None) -> bool:
     path = Path(row.folder) / schedule.fill(row.file, day)
     mt = _mtime(path)
@@ -83,6 +105,7 @@ def send_one(cfg, row, day, xf, state, log, force=False, now=None) -> bool:
         log.warn(f"out {row.name}: {e}")
         return False
     state.add("out", row.name, "sent", schedule.stamp(mt))
+    transfer_log(cfg, "sent", row.name, path.name, mt)
     log.ok(f"sent {row.name}: {path.name} ({schedule.stamp(mt)})")
     return True
 
@@ -106,6 +129,7 @@ def _fetch(cfg, row, day, xf, state, log, act) -> bool:
         xf.download(row.folder, name, dest)
         os.utime(dest, (lm.timestamp(), lm.timestamp()))
         state.add("in", row.name, "arrived", s)
+        transfer_log(cfg, "arrived", row.name, name, lm)
         log.ok(f"in {row.name}: {name} ({s}, changed) -> {dest}")
         return True
     if lm is not None:
@@ -119,6 +143,7 @@ def _fetch(cfg, row, day, xf, state, log, act) -> bool:
             return False
         xf.download(row.folder, name, dest)
         state.add("in", row.name, "arrived", s)
+        transfer_log(cfg, "arrived", row.name, name, lm)
         log.ok(f"in {row.name}: {name} ({s}) -> {dest}")
         return True
     if not act:
@@ -131,6 +156,7 @@ def _fetch(cfg, row, day, xf, state, log, act) -> bool:
         return False
     os.replace(new, dest)
     state.add("in", row.name, "arrived", "sha:" + _sha(dest))
+    transfer_log(cfg, "arrived", row.name, name, None)
     log.ok(f"in {row.name}: {name} (new content) -> {dest}")
     return True
 
@@ -402,6 +428,17 @@ def self_test() -> int:
         check("changed: fetched", got.read_text(), "v2\n")
         check("and never a LATE mail for it",
               [m for m in mails if "cas" in m], [])
+
+        print("\nthe transfers log")
+        days = sorted((t / "logs").glob("transfers-*.csv"))
+        lines = [ln.split(",") for d in days
+                 for ln in d.read_text(encoding="utf-8").splitlines()]
+        check("a header, then one line per send and arrival",
+              (lines[0], sorted({ln[1] for ln in lines[1:]})),
+              (TRANSFERS_HEADER.strip().split(","), ["arrived", "sent"]))
+        cc = [ln for ln in lines if ln[2] == "cc"][0]
+        check("an arrival gives the server's time, and minutes since",
+              (cc[4], float(cc[5]) > 0), ("2026-12-16 06:30:00", True))
 
         print("\nalerts")
         z.unlink()

@@ -1,6 +1,7 @@
 Name,Command,Needs,NotBefore,Until
-luld_1,"cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_1",,07:00,07:25
-luld_2,"cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_2",,07:31,09:05
-luld_3,"cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_3",,09:11,10:50
-td_1,"cd /d C:\path\to\Phase0\AB\TradingData && python trading_data.py && python C:\path\to\Phase2\AB\tick.py --send td_1",,07:00,07:25
-td_2,"cd /d C:\path\to\Phase0\AB\TradingData && python trading_data.py && python C:\path\to\Phase2\AB\tick.py --send td_2",,07:31,10:50
+luld_1,cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_1,,07:30,07:45
+luld_2,cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_2,,07:59,08:15
+luld_3,cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_3,,09:03,09:20
+luld_4,cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_4,,10:50,11:05
+td_1,cd /d C:\path\to\Phase0\AB\TradingData && python trading_data.py && python C:\path\to\Phase2\AB\tick.py --send td_1,,07:00,07:15
+td_2,cd /d C:\path\to\Phase0\AB\TradingData && python trading_data.py && python C:\path\to\Phase2\AB\tick.py --send td_2,,10:40,10:55

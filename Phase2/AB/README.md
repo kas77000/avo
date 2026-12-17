@@ -30,6 +30,12 @@ when something is late or fails. The design is `../DESIGN.md`.
 Nothing else changes: the same lists, state and alerts. `--try` checks it
 the same way. Switch back with `XFER = "sftp"`.
 
+## The transfers log
+
+`logs\transfers-YYYYMMDD.csv`: one line per file sent or arrived, when,
+the file's modified time, and the minutes between (see `../DESIGN.md`).
+It is what the job times are adjusted from.
+
 ## The three lists
 
 Times are HKT, `HH:MM`. `{YYYYMMDD}` in a name is today.

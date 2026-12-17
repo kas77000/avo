@@ -1,7 +1,8 @@
 Name,Command,Needs,NotBefore,Until
-luld_1,"copy /y {in:luld_1} C:\path\to\Test\ && copy /y {in:luld_1} C:\path\to\Pilot\ && copy /y {in:luld_1} C:\path\to\Prod\",luld_1,07:00,07:40
-luld_2,"copy /y {in:luld_2} C:\path\to\Test\ && copy /y {in:luld_2} C:\path\to\Pilot\ && copy /y {in:luld_2} C:\path\to\Prod\",luld_2,07:36,09:20
-luld_3,"copy /y {in:luld_3} C:\path\to\Test\ && copy /y {in:luld_3} C:\path\to\Pilot\ && copy /y {in:luld_3} C:\path\to\Prod\",luld_3,09:16,11:05
-td_1,"copy /y {in:td_1} C:\path\to\pilot\ && copy /y {in:td_1} C:\path\to\prod\",td_1,07:00,07:40
-td_2,"copy /y {in:td_2} C:\path\to\pilot\ && copy /y {in:td_2} C:\path\to\prod\",td_2,07:36,11:05
-historical,"C:\path\to\R-3.2.2\bin\x64\Rscript.exe C:\path\to\Phase1\Nova\historical.r {in:zip}",zip,18:15,21:00
+luld_1,copy /y {in:luld_1} C:\path\to\Test\ && copy /y {in:luld_1} C:\path\to\Pilot\ && copy /y {in:luld_1} C:\path\to\Prod\,luld_1,07:30,08:03
+luld_2,copy /y {in:luld_2} C:\path\to\Test\ && copy /y {in:luld_2} C:\path\to\Pilot\ && copy /y {in:luld_2} C:\path\to\Prod\,luld_2,07:59,09:07
+luld_3,copy /y {in:luld_3} C:\path\to\Test\ && copy /y {in:luld_3} C:\path\to\Pilot\ && copy /y {in:luld_3} C:\path\to\Prod\,luld_3,09:03,10:54
+luld_4,copy /y {in:luld_4} C:\path\to\Test\ && copy /y {in:luld_4} C:\path\to\Pilot\ && copy /y {in:luld_4} C:\path\to\Prod\,luld_4,10:50,11:45
+td_1,copy /y {in:td_1} C:\path\to\pilot\ && copy /y {in:td_1} C:\path\to\prod\,td_1,07:00,07:50
+td_2,copy /y {in:td_2} C:\path\to\pilot\ && copy /y {in:td_2} C:\path\to\prod\,td_2,10:40,11:45
+historical,C:\path\to\R-3.2.2\bin\x64\Rscript.exe C:\path\to\Phase1\Nova\historical.r {in:zip},zip,18:15,21:00

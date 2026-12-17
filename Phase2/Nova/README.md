@@ -32,6 +32,12 @@ is `../DESIGN.md`.
 
        schtasks /create /tn "Phase2 tick" /sc minute /mo 1 /tr "C:\path\to\Phase2\Nova\tick.cmd"
 
+## The transfers log
+
+`logs\transfers-YYYYMMDD.csv`: one line per file sent or arrived, when,
+the file's modified time, and the minutes between (see `../DESIGN.md`).
+It is what the job times are adjusted from.
+
 ## The three lists
 
 Times are HKT, `HH:MM`. `{YYYYMMDD}` in a name is today. Saturday and
@@ -43,7 +49,7 @@ Sunday do nothing.
 | `in.csv` `Name,Folder,File,From,Until` | a file AB sends, where the hub delivers it | it is modified after `From` |
 | `jobs.csv` `Name,Command,Needs,NotBefore,Until` | a command, run by cmd | started once, after `NotBefore`, when every `in` row of `Needs` (`a|b`) is in; `{in:NAME}` is that file's path |
 
-LimitUpDown comes three times a day and TradingData twice: each time is its
+LimitUpDown comes four times a day and TradingData twice: each time is its
 own `in` row (`luld_1`, `luld_2`, `luld_3`), with a window from when AB can
 have it ready, and its own copy job.
 
