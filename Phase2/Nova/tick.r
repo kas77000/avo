@@ -36,14 +36,22 @@ p2_remote <- function(s, name) {
 # Puts one file in batch mode (no prompt: the key, no password). "" when
 # done, else why. run is system2, or a fake in the self-test.
 p2_sftp_put <- function(s, local, name, run = system2) {
+  p2_sftp_batch(s, sprintf('put "%s" "%s"', normalizePath(local, winslash = "/"),
+                           p2_remote(s, name)), run)
+}
+
+# Runs one batch of sftp commands; "" when it worked, else why. `opts` adds
+# -o options (--check adds StrictHostKeyChecking=accept-new, so the hub's
+# key is saved the first time and checked after).
+p2_sftp_batch <- function(s, lines, run = system2, opts = character(0)) {
   batch <- tempfile("phase2-sftp-", fileext = ".txt")
   on.exit(unlink(batch))
-  writeLines(sprintf('put "%s" "%s"', normalizePath(local, winslash = "/"),
-                     p2_remote(s, name)), batch)
+  writeLines(lines, batch)
   out <- tryCatch(suppressWarnings(run(
     s$SFTP_EXE, c("-b", shQuote(batch, type = "cmd"),
                   "-i", shQuote(s$SFTP_KEY, type = "cmd"),
                   "-P", s$SFTP_PORT, "-o", "BatchMode=yes",
+                  if (length(opts)) as.vector(rbind("-o", opts)),
                   paste0(s$SFTP_ACCOUNT, "@", s$SFTP_HOST)),
     stdout = TRUE, stderr = TRUE)),
     error = function(e) structure(conditionMessage(e), status = -1L))
@@ -221,6 +229,65 @@ p2_tick <- function(s, now, log, run = system2, start = p2_start_job,
   if (failed) 1L else 0L
 }
 
+P2_PLACEHOLDERS <- c("changeme", "path/to", "path\\to")
+
+# "file row" of every config row still holding an example value.
+p2_placeholders <- function(dir) {
+  found <- character(0)
+  for (f in c("out.csv", "in.csv", "jobs.csv")) {
+    p <- file.path(dir, f)
+    if (!file.exists(p)) next
+    ln <- readLines(p, warn = FALSE)[-1]
+    hit <- vapply(tolower(ln), function(l) {
+      any(vapply(P2_PLACEHOLDERS, function(x) grepl(x, l, fixed = TRUE),
+                 logical(1)))
+    }, logical(1))
+    if (any(hit)) found <- c(found, paste(f, sub(",.*", "", ln[hit])))
+  }
+  found
+}
+
+p2_is_dir <- function(x) isTRUE(file.info(x)$isdir)
+
+# What deploy.cmd runs: the lists load, no example value is left, the
+# folders and the key exist, the hub takes the login (saving its key the
+# first time). Warnings do not fail it; a list that does not load, a
+# missing key or a refused login do.
+p2_check <- function(s, log, run = system2) {
+  cfg <- tryCatch(p2_load(s$CONFIG_DIR), error = function(e) {
+    log$fail(paste("config:", conditionMessage(e)))
+    NULL
+  })
+  if (is.null(cfg)) return(1L)
+  log$ok(sprintf("config: %d out, %d in, %d jobs (%s)", nrow(cfg$out),
+                 nrow(cfg[["in"]]), nrow(cfg$jobs), s$CONFIG_DIR))
+  for (x in p2_placeholders(s$CONFIG_DIR)) {
+    log$warn(paste0(x, ": still an example value (CHANGEME, path\\to)"))
+  }
+  for (i in seq_len(nrow(cfg$out))) if (!p2_is_dir(cfg$out$Folder[i])) {
+    log$warn(paste0("out.csv ", cfg$out$Name[i], ": folder ",
+                    cfg$out$Folder[i], " not found"))
+  }
+  for (i in seq_len(nrow(cfg[["in"]]))) if (!p2_is_dir(cfg[["in"]]$Folder[i])) {
+    log$warn(paste0("in.csv ", cfg[["in"]]$Name[i], ": folder ",
+                    cfg[["in"]]$Folder[i], " not found"))
+  }
+  if (!any(nzchar(s$EMAIL_TO))) {
+    log$warn("EMAIL_TO is empty: alerts are only logged, never mailed")
+  }
+  if (!file.exists(s$SFTP_KEY)) {
+    log$fail(paste("SFTP_KEY", s$SFTP_KEY, "does not exist"))
+    return(1L)
+  }
+  why <- p2_sftp_batch(s, "pwd", run, "StrictHostKeyChecking=accept-new")
+  if (nzchar(why)) {
+    log$fail(why)
+    return(1L)
+  }
+  log$ok(paste0("logged in to the hub as ", s$SFTP_ACCOUNT))
+  0L
+}
+
 p2_try <- function(s, log, run = system2) {
   now <- Sys.time()
   name <- sprintf("phase2-try-%s.txt", format(now, "%Y%m%d-%H%M%S"))
@@ -254,6 +321,7 @@ p2_main <- function(args) {
   now <- as.POSIXct(trunc(Sys.time(), "secs"))
   log <- p2_log_open(s$LOG_DIR, as.Date(format(now, "%Y-%m-%d")))
   tryCatch({
+    if ("--check" %in% args) return(p2_check(s, log))
     if ("--try" %in% args) return(p2_try(s, log))
     job <- opt("--run-job")
     if (!is.null(job)) return(p2_run_job(s, job, now, log))
@@ -343,6 +411,9 @@ p2_tick_self_test <- function() {
         file.exists(file.path(tmp, "hub", "99_CrossCode.csv")), TRUE)
   check("in batch mode, with the key, never a password",
         c("-o", "BatchMode=yes", "-i") %in% calls[[1]], c(TRUE, TRUE, TRUE))
+  a <- calls[[1]]
+  check("every -o has its option",
+        all(grepl("=", a[which(a == "-o") + 1])), TRUE)
   tick(T(6, 21))
   check("not sent twice", length(calls), 1)
   touch(file.path(tmp, "drop", "CrossCode.csv"), T(6, 25))
@@ -440,6 +511,37 @@ p2_tick_self_test <- function() {
         c(sort(unique(tl$event)), "2026-12-16 06:10:00" %in% tl$modified),
         c("arrived", "sent", "TRUE"))
   check("and the minutes since", all(tl$minutes > 0), TRUE)
+
+  cat("\n--check, as deploy.cmd runs it\n")
+  s5 <- s
+  s5$CONFIG_DIR <- file.path(tmp, "config5")
+  dir.create(s5$CONFIG_DIR)
+  writeLines(c("Name,Folder,File,DelayMin,From,Until",
+               paste0("cc,", tmp, "/drop,CrossCode.csv,5,*,*")),
+             file.path(s5$CONFIG_DIR, "out.csv"))
+  writeLines(c("Name,Folder,File,From,Until",
+               "zip,C:/path/to/from_ab,phase1-{YYYYMMDD}.zip,18:15,19:30"),
+             file.path(s5$CONFIG_DIR, "in.csv"))
+  writeLines("Name,Command,Needs,NotBefore,Until",
+             file.path(s5$CONFIG_DIR, "jobs.csv"))
+  check("an example value is found", p2_placeholders(s5$CONFIG_DIR),
+        "in.csv zip")
+  s5$SFTP_KEY <- file.path(tmp, "key")
+  check("no key: fails", p2_check(s5, log, run = fake_sftp), 1L)
+  writeLines("k", s5$SFTP_KEY)
+  seen <- NULL
+  ok_sftp <- function(exe, args, ...) {
+    seen <<- args
+    character(0)
+  }
+  check("it warns, the login is fine: passes",
+        p2_check(s5, log, run = ok_sftp), 0L)
+  check("the first login saves the hub's key",
+        "StrictHostKeyChecking=accept-new" %in% seen, TRUE)
+  check("a refused login fails it", p2_check(s5, log, run = bad), 1L)
+  writeLines("Name,Command", file.path(s5$CONFIG_DIR, "jobs.csv"))
+  check("a list that does not load fails it",
+        p2_check(s5, log, run = ok_sftp), 1L)
 
   cat("\nthe weekend\n")
   check("a Saturday does nothing",

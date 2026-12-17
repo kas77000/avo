@@ -4,24 +4,26 @@
 SG sends to AB, starts the jobs whose inputs are in, and mails an alert
 when something is late or fails. The design is `../DESIGN.md`.
 
-## Install
+## Install: deploy.cmd
 
-1. Python 3 (the one Phase1 uses), and paramiko for SFTP:
-   `pip install -r requirements.txt`.
-2. Copy `local_settings.py.example` to `local_settings.py` and fill it in:
-   the service account and its password, the SFTP host and port,
-   `UPLOAD_DIR`, the mail. It is never committed.
-3. `python tick.py --self-test` ends with `all checks passed`.
-4. Find the upload folder: `python tick.py --try out` (then `in`, and SG's
-   folder) and ask SG which test file reached them. Put that folder in
-   `UPLOAD_DIR`. The first connection trusts the server's key and keeps it
-   in `state\known_hosts`; a later connection to a server with another key
-   is refused.
-5. Fill in `config/out.csv`, `in.csv`, `jobs.csv` (below).
-6. `python tick.py --dry-run` says what the tick would do now.
-7. Install the tick, every minute:
+1. Put this folder on AB, and your `config` folder over `config\`.
+2. Double-click `deploy.cmd` (or `deploy.cmd C:\path\to\python.exe` if
+   Python is not on PATH). The first time it makes `local_settings.py`
+   from the example and stops: fill it in (the service account and its
+   password, the SFTP host and port, `UPLOAD_DIR`, the mail; never
+   committed), run it again.
+3. It then installs paramiko if missing, runs every self-test, runs
+   `tick.py --check` (the lists load, example values left, folders, the
+   login; the server's key is saved the first time, in
+   `state\known_hosts`), registers the task **Phase2 AB tick** every
+   minute, and shows `tick.py --dry-run`. Any `XX` stops it, with the
+   reason; `!!` lines are warnings.
+4. Once, to find `UPLOAD_DIR`: `python tick.py --try out` (then `in`, and
+   SG's folder) and ask SG which test file reached them.
 
-       schtasks /create /tn "Phase2 tick" /sc minute /mo 1 /tr "C:\path\to\python.exe C:\path\to\Phase2\AB\tick.py"
+Run `deploy.cmd` again after any change: it replaces the task, never
+doubles it. To stop: `schtasks /delete /tn "Phase2 AB tick" /f`. The task
+runs while you are logged on (the `S:` drive is only there then).
 
 ## If SFTP does not work: curl
 

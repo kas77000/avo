@@ -230,6 +230,8 @@ A mail that cannot be sent is one `!!` line and changes nothing else.
 | send one row now | `python tick.py --send NAME` | `Rscript tick.r --send NAME` |
 | what is due, doing nothing | `python tick.py --dry-run` | `Rscript tick.r --dry-run` |
 | try the link | `python tick.py --try FOLDER` | `Rscript tick.r --try` |
+| check the setup | `python tick.py --check` | `tick.cmd --check` |
+| install | `deploy.cmd` | `deploy.cmd` |
 | self-test | `python tick.py --self-test` | `Rscript tick.r --self-test` |
 
 `--try` on AB uploads a small dated test file to `FOLDER` on the transfer
@@ -238,8 +240,12 @@ which folder reaches SG, and to check the date the download watchdog relies
 on. On Nova it puts a small test file over SFTP, to check the key and the
 flow.
 
-Each README gives the `schtasks /create /sc minute /mo 1 ...` line that
-installs the tick.
+Each side installs with its `deploy.cmd`: interpreter found, settings
+made from the example if missing (then it stops), every self-test,
+`--check` (the lists load, example values left, folders, the login, the
+server's key saved the first time), the every-minute task registered or
+replaced, and a `--dry-run`. Any `XX` stops it before the task is
+registered.
 
 ## Tests
 

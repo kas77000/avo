@@ -268,6 +268,55 @@ def try_folder(cfg, folder, xf, log) -> int:
     return 0
 
 
+PLACEHOLDERS = ("CHANGEME", "path/to", "path\\to")
+
+
+def placeholders(config_dir):
+    """(file, row name) of every config row still holding an example
+    value."""
+    found = []
+    for f in ("out.csv", "in.csv", "jobs.csv"):
+        p = Path(config_dir) / f
+        if not p.is_file():
+            continue
+        for ln in p.read_text(encoding="utf-8").splitlines()[1:]:
+            if any(x.lower() in ln.lower() for x in PLACEHOLDERS):
+                found.append((f, ln.split(",")[0]))
+    return found
+
+
+def check_setup(cfg, xf, log) -> int:
+    """What deploy.cmd runs: the lists load, no example value is left, the
+    folders exist, the server takes the login.  Warnings do not fail it;
+    a list that does not load, or a refused login, does."""
+    try:
+        outs, ins, jobs_ = schedule.load(cfg["CONFIG_DIR"], side="ab")
+    except schedule.ConfigError as e:
+        log.fail(f"config: {e}")
+        return 1
+    log.ok(f"config: {len(outs)} out, {len(ins)} in, {len(jobs_)} jobs "
+           f"({cfg['CONFIG_DIR']})")
+    for f, name in placeholders(cfg["CONFIG_DIR"]):
+        log.warn(f"{f} {name}: still an example value (CHANGEME, path\\to)")
+    for o in outs:
+        if not Path(o.folder).is_dir():
+            log.warn(f"out.csv {o.name}: folder {o.folder} not found")
+    for i in ins:
+        if not Path(i.save_to).is_dir():
+            log.warn(f"in.csv {i.name}: SaveTo {i.save_to} not found "
+                     f"(made at the first download)")
+    if not cfg.get("EMAIL_TO"):
+        log.warn("EMAIL_TO is empty: alerts are only logged, never mailed")
+    try:
+        xf.last_modified(cfg["UPLOAD_DIR"], ".phase2-check")
+    except XferError as e:
+        log.fail(str(e))
+        return 1
+    log.ok(f"logged in ({cfg.get('XFER') or 'sftp'}) and reached "
+           f"{cfg['UPLOAD_DIR']}")
+    return 0
+
+
 def make_xfer(cfg):
     """The way to the transfer server local_settings.py asks for: XFER
     "sftp" (paramiko) or "curl" (HTTPS), with what each needs set."""
@@ -295,6 +344,9 @@ def main(argv) -> int:
     now = dt.datetime.now().replace(microsecond=0)
     log = logs.Log(Path(cfg["LOG_DIR"]) / f"phase2-{now:%Y%m%d}.log")
     try:
+        if "--check" in argv:
+            settings.require(cfg, "UPLOAD_DIR")
+            return check_setup(cfg, xf, log)
         if "--try" in argv:
             return try_folder(cfg, argv[argv.index("--try") + 1], xf, log)
         if "--run-job" in argv:
@@ -457,6 +509,36 @@ def self_test() -> int:
         check("a Saturday does nothing",
               (tick(cfg, dt.datetime(2026, 12, 19, 18, 41), xf, log, mail,
                     popen), mails), (0, []))
+
+    print("\n--check, as deploy.cmd runs it")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "config").mkdir()
+        (t / "out").mkdir()
+        (t / "config/out.csv").write_text(
+            "Name,Folder,File,DelayMin,From,Until\n"
+            f"zip,{t / 'out'},z.zip,1,18:15,19:15\n", encoding="utf-8")
+        (t / "config/in.csv").write_text(
+            "Name,Folder,File,From,Until,SaveTo\n"
+            "cc,CHANGEME,CrossCode.csv,*,*,C:/path/to/common\n",
+            encoding="utf-8")
+        (t / "config/jobs.csv").write_text(
+            "Name,Command,Needs,NotBefore,Until\n", encoding="utf-8")
+        cfg = dict(settings.DEFAULTS, UPLOAD_DIR="out",
+                   CONFIG_DIR=str(t / "config"), LOG_DIR=str(t / "logs"))
+        log = logs.Log(stamps=False)
+        check("an example value is found",
+              placeholders(t / "config"), [("in.csv", "cc")])
+        check("it warns, the login is fine: passes",
+              check_setup(cfg, Sftp(cfg, fake_connect(t / "server")), log), 0)
+
+        def refused(c):
+            raise XferError("SFTP login to h as a: AuthenticationException")
+        check("a refused login fails it",
+              check_setup(cfg, Sftp(cfg, refused), log), 1)
+        (t / "config/jobs.csv").write_text("Name,Command\n", encoding="utf-8")
+        check("a list that does not load fails it",
+              check_setup(cfg, Sftp(cfg, fake_connect(t / "server")), log), 1)
 
     print("\nsftp first, curl second")
     base = dict(settings.DEFAULTS, ACCOUNT="a", PASSWORD="p",

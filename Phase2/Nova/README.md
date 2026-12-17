@@ -7,30 +7,25 @@ jobs waiting on them (copying LULD and TD to the environments, `historical.r`
 on the zip), and mails an alert when something is late or fails. The design
 is `../DESIGN.md`.
 
-## Install
+## Install: deploy.cmd
 
-1. R 3.2.2, as for Phase1. Nothing else to install: `sftp.exe` is Windows'
-   own OpenSSH (`C:\Windows\System32\OpenSSH\sftp.exe`).
-2. Copy `settings.r.example` to `settings.r` and fill it in: the hub, its
-   port, the account, the key file, the target prefix, the mail. It is
-   never committed.
-3. **Accept the hub's host key once, by hand.** The tick runs in batch mode
-   and never answers a prompt:
+1. Put this folder on Nova, and your `config` folder over `config\`.
+2. Double-click `deploy.cmd` (or `deploy.cmd C:\path\to\R-3.2.2\bin\x64\Rscript.exe`
+   if R 3.2.2 is not on PATH). The first time it makes `settings.r` from
+   the example and stops: fill it in (the hub, its port, the account, the
+   key file, the target prefix, the mail; never committed), run it again.
+3. It then finds R and keeps its path in `rscript.cmd`, runs the
+   self-tests, runs `tick.cmd --check` (the lists load, example values
+   left, folders, the key, the login; the hub's key is saved the first
+   time, so no hand `yes` is needed), registers the task
+   **Phase2 Nova tick** every minute, and shows `tick.cmd --dry-run`.
+   Any `XX` stops it, with the reason; `!!` lines are warnings.
+4. Once: `tick.cmd --try` puts `<prefix>phase2-try-...txt` on the hub; it
+   should reach AB's transfer server without the prefix.
 
-       sftp -i C:\path\to\key -P <port> <account>@<hub>
-
-   answer `yes`, then `bye`.
-4. Set `RSCRIPT` in `tick.cmd` to R 3.2.2's `Rscript.exe`.
-5. Check: `Rscript p2_common.r --self-test` and `Rscript tick.r --self-test`
-   end with `all checks passed`.
-6. Check the link: `tick.cmd --try` puts `<prefix>phase2-try-...txt` on the
-   hub; it should reach AB's transfer server, in SG's folder, without the
-   prefix.
-7. Fill in `config/out.csv`, `in.csv`, `jobs.csv` (below). `tick.cmd --dry-run`
-   says what the tick would do now.
-8. Install the tick, every minute:
-
-       schtasks /create /tn "Phase2 tick" /sc minute /mo 1 /tr "C:\path\to\Phase2\Nova\tick.cmd"
+Run `deploy.cmd` again after any change: it replaces the task, never
+doubles it. To stop: `schtasks /delete /tn "Phase2 Nova tick" /f`. The
+task runs while you are logged on.
 
 ## The transfers log
 
