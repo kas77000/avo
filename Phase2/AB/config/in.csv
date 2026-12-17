@@ -1,10 +1,8 @@
 Name,Folder,File,From,Until,SaveTo
-crosscode,CHANGEME,CrossCode.csv,06:00,06:45,C:/path/to/phase2/from_sg
-tsr_jkt,CHANGEME,spol_JKT.tsr,06:00,06:45,C:/path/to/phase2/from_sg
-stra_nse,CHANGEME,in-nse_drv.stra,06:00,06:45,C:/path/to/phase2/from_sg
-stra_bse,CHANGEME,in-bse_drv.stra,06:00,06:45,C:/path/to/phase2/from_sg
-msci,CHANGEME,msci_mapping.csv,06:00,06:45,C:/path/to/phase2/from_sg
-auction,CHANGEME,open_auction_override.csv,06:00,06:45,C:/path/to/phase2/from_sg
-hkex_cas,CHANGEME,hkex_cas.txt,06:00,06:45,C:/path/to/phase2/from_sg
-nse_cas,CHANGEME,nse_cas.txt,06:00,06:45,C:/path/to/phase2/from_sg
-bse_cas,CHANGEME,bse_cas.txt,06:00,06:45,C:/path/to/phase2/from_sg
+crosscode,CHANGEME,CrossCode.csv,05:00,06:55,C:/path/to/common
+tsr_jkt,CHANGEME,spol_JKT.tsr,*,*,C:/path/to/Phase0/LimitUpDown/in
+stra_nse,CHANGEME,in-nse_drv.stra,*,*,C:/path/to/Phase0/LimitUpDown/in
+stra_bse,CHANGEME,in-bse_drv.stra,*,*,C:/path/to/Phase0/LimitUpDown/in
+hkex_cas,CHANGEME,hk-hkex-cas.csv,*,*,C:/path/to/Phase0/TradingData/in
+nse_cas,CHANGEME,in_nse_cas_instruments.csv,*,*,C:/path/to/Phase0/TradingData/in
+bse_cas,CHANGEME,in_bse_cas_instruments.csv,*,*,C:/path/to/Phase0/TradingData/in

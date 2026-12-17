@@ -94,6 +94,20 @@ def _fetch(cfg, row, day, xf, state, log, act) -> bool:
     if not exists:
         return False
     dest = Path(row.save_to) / name
+    if lm is not None and schedule.on_change(row):
+        #  The copy kept takes the server's time, so "changed" survives
+        #  from one day to the next with no state.
+        if dest.is_file() and int(dest.stat().st_mtime) == int(lm.timestamp()):
+            return False
+        s = schedule.stamp(lm)
+        if not act:
+            log.info(f"would download {row.name}: {name} ({s}, changed)")
+            return False
+        xf.download(row.folder, name, dest)
+        os.utime(dest, (lm.timestamp(), lm.timestamp()))
+        state.add("in", row.name, "arrived", s)
+        log.ok(f"in {row.name}: {name} ({s}, changed) -> {dest}")
+        return True
     if lm is not None:
         if lm <= schedule.at(day, row.start):
             return False
@@ -365,6 +379,29 @@ def self_test() -> int:
         run_at(T(19, 20))
         check("sent: no LATE mail", [m for m in mails if "LATE out" in m],
               [])
+
+        print("\na file fetched on change (*)")
+        cas = t / "server/sg/hk-hkex-cas.csv"
+        cas.write_text("v1\n")
+        old = dt.datetime(2026, 12, 2, 7, 32).timestamp()
+        os.utime(cas, (old, old))
+        (t / "config/in.csv").write_text(
+            "Name,Folder,File,From,Until,SaveTo\n"
+            f"cc,sg,CrossCode.csv,06:00,07:00,{t / 'share'}\n"
+            f"cas,sg,hk-hkex-cas.csv,*,*,{t / 'share'}\n", encoding="utf-8")
+        run_at(T(19, 21))
+        got = t / "share/hk-hkex-cas.csv"
+        check("fetched once, though it is two weeks old, keeping its time",
+              (got.read_text(), int(got.stat().st_mtime)), ("v1\n", int(old)))
+        n = len([c for c in xf.connect.client.calls if c[0] == "get"])
+        run_at(T(19, 22))
+        check("unchanged: not fetched again",
+              len([c for c in xf.connect.client.calls if c[0] == "get"]), n)
+        cas.write_text("v2\n")
+        run_at(T(19, 23))
+        check("changed: fetched", got.read_text(), "v2\n")
+        check("and never a LATE mail for it",
+              [m for m in mails if "cas" in m], [])
 
         print("\nalerts")
         z.unlink()

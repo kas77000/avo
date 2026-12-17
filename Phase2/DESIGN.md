@@ -155,6 +155,19 @@ lives on Nova today makes an SG -> AB `out` row:
   optional) does not hold the job: it runs on the last copy fetched, as
   it does today.
 
+## Files that change now and then: `*`
+
+`From` and `Until` both `*` mark a file that does not change every day (a
+dictionary, a CAS list, one last changed years ago). Nova sends it
+whenever its modified time changes, `DelayMin` after, and keeps the stamp
+last sent in `state/sent/<Name>.txt`, so a file unchanged since last week
+is not sent again; one never sent yet is sent at the first tick. AB looks
+for it on every tick and fetches it whenever the server's time differs
+from the copy kept, which takes the server's time. Never late, never
+mailed. A job may not list one in `Needs` (it may not come today): it runs
+on the last copy, as it does today. Only `CrossCode.csv` is sent in a
+window, because every LULD and TD run needs today's.
+
 ## The chain
 
 | Side | Step |

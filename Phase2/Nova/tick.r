@@ -69,6 +69,11 @@ p2_send_one <- function(s, row, day, st, log, run = system2) {
     return(FALSE)
   }
   p2_add(st, "out", row$Name, "sent", p2_stamp(mt))
+  if (p2_on_change(row)) {
+    p <- p2_last_sent_path(s, row)
+    dir.create(dirname(p), showWarnings = FALSE, recursive = TRUE)
+    writeLines(p2_stamp(mt), p)
+  }
   log$ok(paste0("sent ", row$Name, ": ", name, " (", p2_stamp(mt), ")"))
   TRUE
 }
@@ -135,7 +140,8 @@ p2_tick <- function(s, now, log, run = system2, start = p2_start_job,
   for (i in seq_len(nrow(outs))) {
     row <- outs[i, ]
     path <- file.path(row$Folder, p2_fill(row$File, day))
-    if (!is.null(p2_out_due(row, day, now, p2_mtime(path), st))) {
+    if (!is.null(p2_out_due(row, day, now, p2_mtime(path), st,
+                            p2_last_sent(s, row)))) {
       if (act) failed <- !p2_send_one(s, row, day, st, log, run) || failed
       else log$info(paste0("would send ", row$Name, ": ", path))
     }
@@ -379,6 +385,36 @@ p2_tick_self_test <- function() {
   check("and recorded as ended",
         p2_last(p2_day_state(s$STATE_DIR, as.Date("2026-12-16")), "job",
                 "historical", "ended"), "3")
+
+  cat("\na file sent on change (*)\n")
+  s4 <- s
+  s4$STATE_DIR <- file.path(tmp, "state4")
+  s4$CONFIG_DIR <- file.path(tmp, "config4")
+  dir.create(s4$CONFIG_DIR)
+  writeLines(c("Name,Folder,File,DelayMin,From,Until",
+               paste0("cas,", tmp, "/drop,hk-hkex-cas.csv,5,*,*")),
+             file.path(s4$CONFIG_DIR, "out.csv"))
+  writeLines("Name,Folder,File,From,Until", file.path(s4$CONFIG_DIR, "in.csv"))
+  writeLines("Name,Command,Needs,NotBefore,Until",
+             file.path(s4$CONFIG_DIR, "jobs.csv"))
+  touch(file.path(tmp, "drop", "hk-hkex-cas.csv"),
+        as.POSIXct("2026-12-02 07:32:00"))
+  n <- length(calls)
+  mails <- character(0)
+  tk4 <- function(when) p2_tick(s4, when, log, run = fake_sftp,
+                                start = fake_start, mail = fake_mail)
+  tk4(T(9, 0))
+  check("two weeks old, never sent: sent", length(calls), n + 1)
+  tk4(as.POSIXct("2026-12-17 09:00:00"))
+  check("the next day, unchanged: not sent again", length(calls), n + 1)
+  touch(file.path(tmp, "drop", "hk-hkex-cas.csv"),
+        as.POSIXct("2026-12-17 10:36:00"))
+  tk4(as.POSIXct("2026-12-17 10:38:00"))
+  check("changed, not DelayMin old: wait", length(calls), n + 1)
+  tk4(as.POSIXct("2026-12-17 10:41:00"))
+  check("then sent", length(calls), n + 2)
+  tk4(as.POSIXct("2026-12-17 23:59:00"))
+  check("never a LATE mail", mails, character(0))
 
   cat("\nthe weekend\n")
   check("a Saturday does nothing",

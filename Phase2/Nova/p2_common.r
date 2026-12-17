@@ -269,8 +269,9 @@ p2_load <- function(dir) {
     dup <- unique(x$Name[duplicated(x$Name)])
     if (length(dup)) stop(file, ": Name used twice: ",
                           paste(sort(dup), collapse = ", "), call. = FALSE)
+    star <- if (kind == "out") x$From == "*" & x$Until == "*" else FALSE
     for (col in intersect(c("From", "Until", "NotBefore"), names(x))) {
-      bad <- which(!p2_hhmm_ok(x[[col]]))
+      bad <- which(!p2_hhmm_ok(x[[col]]) & !star)
       if (length(bad)) stop(file, " ", x$Name[bad[1]], ": '", x[[col]][bad[1]],
                             "' is not a time HH:MM", call. = FALSE)
     }
@@ -320,8 +321,29 @@ p2_mtime <- function(path) {
 
 # The stamp to send now, or NULL: now in the window, the file modified in
 # the window, DelayMin old, that version not sent yet.
-p2_out_due <- function(row, day, now, mtime, st) {
+# From and Until both "*": a file that changes now and then (a dictionary
+# updated monthly, say). Sent whenever it changes, DelayMin after, never
+# late. `last` is the stamp last sent (p2_last_sent), kept across days.
+p2_on_change <- function(row) identical(row$From, "*")
+
+p2_last_sent_path <- function(s, row) {
+  file.path(s$STATE_DIR, "sent", paste0(row$Name, ".txt"))
+}
+
+p2_last_sent <- function(s, row) {
+  p <- p2_last_sent_path(s, row)
+  if (file.exists(p)) readLines(p, warn = FALSE)[1] else ""
+}
+
+p2_out_due <- function(row, day, now, mtime, st, last = "") {
   if (is.null(mtime)) return(NULL)
+  if (p2_on_change(row)) {
+    if (difftime(now, mtime, units = "mins") < as.numeric(row$DelayMin)) {
+      return(NULL)
+    }
+    s <- p2_stamp(mtime)
+    return(if (identical(s, last)) NULL else s)
+  }
   lo <- p2_at(day, row$From)
   hi <- p2_at(day, row$Until)
   if (!(now >= lo && now <= hi && mtime >= lo && mtime <= hi)) return(NULL)
@@ -333,7 +355,7 @@ p2_out_due <- function(row, day, now, mtime, st) {
 }
 
 p2_out_late <- function(row, day, now, st) {
-  now > p2_at(day, row$Until) && !p2_has(st, "out", row$Name, "sent") &&
+  !p2_on_change(row) && now > p2_at(day, row$Until) && !p2_has(st, "out", row$Name, "sent") &&
     !p2_has(st, "out", row$Name, "alert", "late")
 }
 
@@ -534,6 +556,22 @@ p2_common_self_test <- function() {
   check("not sent by Until: late", p2_out_late(row, day, T(6, 46), st2), TRUE)
   p2_add(st2, "out", "cc", "alert", "late")
   check("late is said once", p2_out_late(row, day, T(6, 47), st2), FALSE)
+
+  cat("\nout on change (*)\n")
+  crow <- list(Name = "cas", DelayMin = "5", From = "*", Until = "*")
+  old <- as.POSIXct("2026-12-02 07:32:00")
+  check("never sent: sent, however old",
+        p2_out_due(crow, day, T(0, 1), old, p2_state(), ""),
+        "2026-12-02 07:32:00")
+  check("that version sent (another day): nothing",
+        p2_out_due(crow, day, T(9, 0), old, p2_state(), "2026-12-02 07:32:00"),
+        NULL)
+  check("changed, DelayMin old: sent",
+        p2_out_due(crow, day, T(9, 0), T(8, 50), p2_state(),
+                   "2026-12-02 07:32:00"), "2026-12-16 08:50:00")
+  check("changed, younger than DelayMin: wait",
+        p2_out_due(crow, day, T(8, 52), T(8, 50), p2_state(), "x"), NULL)
+  check("never late", p2_out_late(crow, day, T(23, 59), p2_state()), FALSE)
 
   cat("\nin\n")
   irow <- list(Name = "luld_1", From = "07:35", Until = "07:50")

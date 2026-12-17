@@ -37,7 +37,7 @@ Times are HKT, `HH:MM`. `{YYYYMMDD}` in a name is today.
 | List | Row | Done when |
 |---|---|---|
 | `out.csv` `Name,Folder,File,DelayMin,From,Until` | a file to put in `UPLOAD_DIR` | uploaded, `DelayMin` after it was written, if written in the window; written again, sent again |
-| `in.csv` `Name,Folder,File,From,Until,SaveTo` | a file SG sends: `Folder` on the transfer server, fetched to `SaveTo` | a copy newer than `From` is downloaded |
+| `in.csv` `Name,Folder,File,From,Until,SaveTo` | a file SG sends: `Folder` on the transfer server, fetched to `SaveTo` | a copy newer than `From` is downloaded; `*` `*`: fetched whenever it changes, never late |
 | `jobs.csv` `Name,Command,Needs,NotBefore,Until` | a command | started once, after `NotBefore`, when every `in` row of `Needs` (`a|b`) is in; `{in:NAME}` is that file's path |
 
 A LimitUpDown or TradingData job ends with `tick.py --send NAME`, so its

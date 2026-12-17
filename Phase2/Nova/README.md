@@ -39,7 +39,7 @@ Sunday do nothing.
 
 | List | Row | Done when |
 |---|---|---|
-| `out.csv` `Name,Folder,File,DelayMin,From,Until` | a file to send to AB | put on the hub, `DelayMin` after it was written, if written in the window; written again, sent again |
+| `out.csv` `Name,Folder,File,DelayMin,From,Until` | a file to send to AB | put on the hub, `DelayMin` after it was written, if written in the window; written again, sent again; `*` `*`: sent whenever it changes, never late |
 | `in.csv` `Name,Folder,File,From,Until` | a file AB sends, where the hub delivers it | it is modified after `From` |
 | `jobs.csv` `Name,Command,Needs,NotBefore,Until` | a command, run by cmd | started once, after `NotBefore`, when every `in` row of `Needs` (`a|b`) is in; `{in:NAME}` is that file's path |
 

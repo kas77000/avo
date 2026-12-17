@@ -40,8 +40,8 @@ class In:
     name: str
     folder: str
     file: str
-    start: dt.time
-    until: dt.time
+    start: dt.time | None      # None: on change ("*"), see on_change()
+    until: dt.time | None
     save_to: str = ""
 
 
@@ -105,10 +105,14 @@ def load(config_dir, side="ab"):
     ins = []
     for r in _rows(d / "in.csv", in_header):
         where = f"in.csv {r['Name']}"
-        ins.append(In(r["Name"], r["Folder"], r["File"],
-                      _hhmm(r["From"], where), _hhmm(r["Until"], where),
+        if (r["From"], r["Until"]) == ("*", "*"):
+            start = until = None
+        else:
+            start, until = _hhmm(r["From"], where), _hhmm(r["Until"], where)
+        ins.append(In(r["Name"], r["Folder"], r["File"], start, until,
                       r.get("SaveTo", "")))
     in_names = {i.name for i in ins}
+    changing = {i.name for i in ins if on_change(i)}
     jobs = []
     for r in _rows(d / "jobs.csv", HEADERS["jobs"]):
         where = f"jobs.csv {r['Name']}"
@@ -117,6 +121,11 @@ def load(config_dir, side="ab"):
         if unknown:
             raise ConfigError(f"{where}: Needs {', '.join(unknown)}, not a "
                               f"Name of in.csv")
+        waits = [n for n in needs if n in changing]
+        if waits:
+            raise ConfigError(f"{where}: Needs {', '.join(waits)}, a file "
+                              f"fetched on change (*), which may not come "
+                              f"today: leave it out of Needs")
         jobs.append(Job(r["Name"], r["Command"], needs,
                         _hhmm(r["NotBefore"], where),
                         _hhmm(r["Until"], where)))
@@ -164,14 +173,25 @@ def out_late(row: Out, day, now, state) -> bool:
 
 # -- in -------------------------------------------------------------------
 
+def on_change(row) -> bool:
+    """From and Until both "*": a file that changes now and then (a list
+    updated monthly, say).  Looked for on every tick, fetched whenever its
+    time differs from the copy kept, never late."""
+    return row.start is None
+
+
 def in_check_due(row: In, day, now, state) -> bool:
     """Look for it from From, until it has arrived - after Until too, so
     a late file is still seen (and `now-in` mailed)."""
+    if on_change(row):
+        return True
     return now >= at(day, row.start) and not state.has("in", row.name,
                                                        "arrived")
 
 
 def in_late(row: In, day, now, state) -> bool:
+    if on_change(row):
+        return False
     return (now > at(day, row.until)
             and not state.has("in", row.name, "arrived")
             and not state.has("in", row.name, "alert", "late"))
@@ -295,6 +315,36 @@ def self_test() -> int:
     check("then in: now-in", now_in(irow, s), True)
     check("arrived: no longer looked for", in_check_due(irow, day, T(8, 0), s),
           False)
+
+    print("\nin: on change (*)")
+    crow = In("hkex_cas", "sg", "hk-hkex-cas.csv", None, None)
+    s = DayState(None, lambda: T(0, 1))
+    check("looked for at any time", in_check_due(crow, day, T(0, 1), s), True)
+    s.add("in", "hkex_cas", "arrived", "x")
+    check("and still after it came", in_check_due(crow, day, T(9, 0), s), True)
+    check("never late", in_late(crow, day, T(23, 59),
+                                DayState(None, lambda: T(0, 1))), False)
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        (d / "out.csv").write_text("Name,Folder,File,DelayMin,From,Until\n")
+        (d / "in.csv").write_text(
+            "Name,Folder,File,From,Until,SaveTo\n"
+            "cc,sg,CrossCode.csv,06:00,07:00,C:/s\n"
+            "cas,sg,hk-hkex-cas.csv,*,*,C:/s\n")
+        (d / "jobs.csv").write_text("Name,Command,Needs,NotBefore,Until\n"
+                                    "td,x,cc,07:00,07:30\n")
+        _o, ins, _j = load(d)
+        check("* * loads as on change",
+              [on_change(i) for i in ins], [False, True])
+        (d / "jobs.csv").write_text("Name,Command,Needs,NotBefore,Until\n"
+                                    "td,x,cc|cas,07:00,07:30\n")
+        try:
+            load(d)
+            got = "no error"
+        except ConfigError as e:
+            got = str(e).split(",")[0]
+        check("a job may not wait on one", got, "jobs.csv td: Needs cas")
 
     print("\njobs: inputs, window, once, alerts")
     job = Job("luld_1", "x", ("cc",), dt.time(7, 0), dt.time(7, 25))
