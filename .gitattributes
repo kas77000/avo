@@ -1,0 +1,4 @@
+# Windows batch files need CRLF: cmd.exe can misread labels in LF files,
+# and a GitHub zip download keeps what is stored.
+*.cmd text eol=crlf
+*.bat text eol=crlf
