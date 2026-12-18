@@ -135,14 +135,16 @@ lives on Nova today makes an SG -> AB `out` row:
 
 | Side | Run | Times a day | Reads | From SG (Nova `out` -> AB `in`) | Sends |
 |---|---|---|---|---|---|
-| AB | `Phase0/AB/LimitUpDown` | 4: 07:30, 07:59, 09:03, 10:50 | the CrossCode; `TSR_DIR`: `spol_JKT.tsr` and India's `in-nse_drv.stra`, `in-bse_drv.stra`; kdb; B-PIPE | `CrossCode.csv`, the three ATS files | `limitUpDown.csv` |
-| AB | `Phase0/AB/TradingData` | 2: 07:00, 10:40 | the CrossCode; the MSCI mapping, the open-auction override, the HKEX CAS list, the NSE and BSE CAS lists (each optional); kdb | `CrossCode.csv` and those five files | `TradingData.csv` |
+| AB | `Phase0/AB/LimitUpDown` | 5: 07:31, 08:00, 09:15, 10:40, 10:55 | the CrossCode; `TSR_DIR`: `spol_JKT.tsr` and India's `in-nse_drv.stra`, `in-bse_drv.stra`; kdb; B-PIPE | `CrossCode.csv`, the three ATS files | `limitUpDown.csv` |
+| AB | `Phase0/AB/TradingData` | 4: 05:30, 06:30, 08:05, 10:57 | the CrossCode; the MSCI mapping, the open-auction override, the HKEX CAS list, the NSE and BSE CAS lists (each optional); kdb | `CrossCode.csv` and those five files | `TradingData.csv` |
 | AB | `Phase1/AB/extract.py` | 1, 18:15 | the CrossCode; kdb | `CrossCode.csv` | `phase1-YYYYMMDD.zip` |
 | Nova | `Phase1/Nova/historical.r` | 1 | the zip; Nova's own CrossCode and config | - | - |
 
 - **LimitUpDown takes every venue whose cutoff has passed** when it runs
-  (`limit_up_down.py:1289`), so its four runs need no argument: each
-  covers the venues up to its time. The four windows are set in
+  (`limit_up_down.py:1289`), so its five runs need no argument: each
+  covers the venues up to its time. The times are the old R tasks' on
+  Nova (2026-12-18), with its 09:05/09:10/09:15 runs made one at 09:15: a
+  run takes 5 to 10 minutes on AB, so runs 5 minutes apart would overlap. The five windows are set in
   `jobs.csv`, after the cutoffs they are meant to catch.
 - **LimitUpDown and TradingData copy their file to the environments**
   (`OUT_TEST`/`OUT_PILOT`/`OUT_PROD`, `OUTPUT_PATH`). On AB those paths are
