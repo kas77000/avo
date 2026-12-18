@@ -1,0 +1,5 @@
+Group,Instance,Folder
+pilot,PILOT1,\\server1.example.invalid\path\to\PILOT1
+pilot,PILOT2,\\server2.example.invalid\path\to\PILOT2
+prod,PROD1,\\server1.example.invalid\path\to\PROD1
+prod,PROD2,\\server2.example.invalid\path\to\PROD2

@@ -1,11 +1,11 @@
 Name,Command,Needs,NotBefore,Until
-luld_1,copy /y {in:luld_1} C:\path\to\Test\ && copy /y {in:luld_1} C:\path\to\Pilot\ && copy /y {in:luld_1} C:\path\to\Prod\,luld_1,07:31,08:01
-luld_2,copy /y {in:luld_2} C:\path\to\Test\ && copy /y {in:luld_2} C:\path\to\Pilot\ && copy /y {in:luld_2} C:\path\to\Prod\,luld_2,08:00,08:30
-luld_3,copy /y {in:luld_3} C:\path\to\Test\ && copy /y {in:luld_3} C:\path\to\Pilot\ && copy /y {in:luld_3} C:\path\to\Prod\,luld_3,09:04,09:34
-luld_4,copy /y {in:luld_4} C:\path\to\Test\ && copy /y {in:luld_4} C:\path\to\Pilot\ && copy /y {in:luld_4} C:\path\to\Prod\,luld_4,10:40,11:10
-luld_5,copy /y {in:luld_5} C:\path\to\Test\ && copy /y {in:luld_5} C:\path\to\Pilot\ && copy /y {in:luld_5} C:\path\to\Prod\,luld_5,10:55,11:25
-td_1,copy /y {in:td_1} C:\path\to\pilot\ && copy /y {in:td_1} C:\path\to\prod\,td_1,05:30,06:00
-td_2,copy /y {in:td_2} C:\path\to\pilot\ && copy /y {in:td_2} C:\path\to\prod\,td_2,06:30,07:00
-td_3,copy /y {in:td_3} C:\path\to\pilot\ && copy /y {in:td_3} C:\path\to\prod\,td_3,08:05,08:35
-td_4,copy /y {in:td_4} C:\path\to\pilot\ && copy /y {in:td_4} C:\path\to\prod\,td_4,10:57,11:27
+luld_1,"""{here}\tick.cmd"" --dispatch CHANGEME_LULD {in:luld_1}",luld_1,07:31,08:01
+luld_2,"""{here}\tick.cmd"" --dispatch CHANGEME_LULD {in:luld_2}",luld_2,08:00,08:30
+luld_3,"""{here}\tick.cmd"" --dispatch CHANGEME_LULD {in:luld_3}",luld_3,09:04,09:34
+luld_4,"""{here}\tick.cmd"" --dispatch CHANGEME_LULD {in:luld_4}",luld_4,10:40,11:10
+luld_5,"""{here}\tick.cmd"" --dispatch CHANGEME_LULD {in:luld_5}",luld_5,10:55,11:25
+td_1,"""{here}\tick.cmd"" --dispatch CHANGEME_TD {in:td_1}",td_1,05:30,06:00
+td_2,"""{here}\tick.cmd"" --dispatch CHANGEME_TD {in:td_2}",td_2,06:30,07:00
+td_3,"""{here}\tick.cmd"" --dispatch CHANGEME_TD {in:td_3}",td_3,08:05,08:35
+td_4,"""{here}\tick.cmd"" --dispatch CHANGEME_TD {in:td_4}",td_4,10:57,11:27
 historical,C:\path\to\R-3.2.2\bin\x64\Rscript.exe C:\path\to\Phase1\Nova\historical.r {in:zip},zip,18:15,21:00

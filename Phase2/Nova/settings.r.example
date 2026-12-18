@@ -11,6 +11,13 @@ SFTP_KEY      <- "C:/path/to/key"
 # <TARGET_PREFIX><name> and reaches AB as <name>.
 TARGET_PREFIX <- "CHANGEME_"
 
+# Copy each LULD and TD file into userconf\<folder> (the folder named in
+# jobs.csv) of the Nova instances in config\instances.csv.
+# PRODUCTION folders: FALSE leaves that group untouched (the file still
+# arrives and is logged). TRUE or FALSE.
+DISPATCH_PILOT <- FALSE
+DISPATCH_PROD  <- FALSE
+
 # Optional.
 # SFTP_EXE        <- "C:/Windows/System32/OpenSSH/sftp.exe"
 # SFTP_REMOTE_DIR <- ""          # "": the account's home folder

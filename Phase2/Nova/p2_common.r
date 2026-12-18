@@ -18,6 +18,10 @@ P2_DEFAULTS <- list(
   STATE_DIR = "",           # "": state/ beside the scripts
   LOG_DIR = "",             # "": logs/ beside the scripts
   RSCRIPT = "",             # "": this R's Rscript
+  # Copy the LULD and TD files into the Nova instances (config/instances.csv)?
+  # FALSE until set: these are production folders.
+  DISPATCH_PILOT = FALSE,
+  DISPATCH_PROD = FALSE,
   SMTP_HOST = "", EMAIL_FROM = "", EMAIL_TO = "")
 
 # The folder of the script Rscript is running.
@@ -400,7 +404,10 @@ p2_job_alert <- function(job, day, now, st) {
 }
 
 # {in:NAME} replaced with that in row's file; an unknown name stops.
+# {here} is this folder (for "{here}\tick.cmd"); {in:NAME} that in row's file.
 p2_fill_command <- function(command, paths) {
+  command <- gsub("{here}", gsub("/", "\\", p2_here(), fixed = TRUE),
+                  command, fixed = TRUE)
   m <- gregexpr("\\{in:[^}]+\\}", command)[[1]]
   if (m[1] == -1) return(command)
   keys <- regmatches(command, list(m))[[1]]

@@ -229,6 +229,69 @@ p2_tick <- function(s, now, log, run = system2, start = p2_start_job,
   if (failed) 1L else 0L
 }
 
+# -- dispatch into the Nova instances -------------------------------------
+
+# config/instances.csv: Group (pilot or prod), Instance, Folder (the
+# instance's folder, which holds userconf\).
+p2_instances <- function(s) {
+  p <- file.path(s$CONFIG_DIR, "instances.csv")
+  if (!file.exists(p)) stop(p, " does not exist", call. = FALSE)
+  x <- p2_csv(p)
+  if (!identical(names(x), c("Group", "Instance", "Folder"))) {
+    stop("instances.csv: header is ", paste(names(x), collapse = ","),
+         ", want Group,Instance,Folder", call. = FALSE)
+  }
+  bad <- setdiff(x$Group, c("pilot", "prod"))
+  if (length(bad)) stop("instances.csv: Group '", bad[1],
+                        "', want pilot or prod", call. = FALSE)
+  x
+}
+
+p2_dispatch_on <- function(s, group) {
+  isTRUE(as.logical(s[[if (group == "prod") "DISPATCH_PROD" else
+                          "DISPATCH_PILOT"]]))
+}
+
+# Copies `file` into <Folder>\userconf\<sub> of every instance whose group
+# is switched on (DISPATCH_PILOT, DISPATCH_PROD in settings.r), through a
+# temporary name so an instance never reads half a file. 0, or 1 when a
+# copy failed; a group switched off is skipped and says so.
+p2_dispatch <- function(s, sub, file, log) {
+  if (!file.exists(file)) {
+    log$fail(paste(file, "does not exist"))
+    return(1L)
+  }
+  inst <- p2_instances(s)
+  for (g in c("pilot", "prod")) if (!p2_dispatch_on(s, g)) {
+    log$info(paste0(g, ": not dispatched (DISPATCH_", toupper(g),
+                    " is FALSE in settings.r)"))
+  }
+  rc <- 0L
+  mt <- p2_mtime(file)
+  for (i in seq_len(nrow(inst))) {
+    if (!p2_dispatch_on(s, inst$Group[i])) next
+    dir <- file.path(inst$Folder[i], "userconf", sub)
+    if (!p2_is_dir(dir)) {
+      log$warn(paste0(inst$Instance[i], ": ", dir, " not found"))
+      rc <- 1L
+      next
+    }
+    dest <- file.path(dir, basename(file))
+    tmp <- paste0(dest, ".phase2tmp")
+    ok <- isTRUE(file.copy(file, tmp, overwrite = TRUE)) &&
+      isTRUE(file.rename(tmp, dest))
+    if (!ok) {
+      unlink(tmp)
+      log$warn(paste0(inst$Instance[i], ": could not copy to ", dest))
+      rc <- 1L
+      next
+    }
+    p2_transfer_log(s, "dispatched", inst$Instance[i], basename(file), mt)
+    log$ok(paste0(inst$Instance[i], ": ", basename(file), " -> ", dir))
+  }
+  rc
+}
+
 P2_PLACEHOLDERS <- c("changeme", "path/to", "path\\to")
 
 # "file row" of every config row still holding an example value.
@@ -285,6 +348,25 @@ p2_check <- function(s, log, run = system2) {
     return(1L)
   }
   log$ok(paste0("logged in to the hub as ", s$SFTP_ACCOUNT))
+  inst <- tryCatch(p2_instances(s), error = function(e) {
+    log$warn(paste("dispatch:", conditionMessage(e)))
+    NULL
+  })
+  if (!is.null(inst)) {
+    for (g in c("pilot", "prod")) {
+      n <- sum(inst$Group == g)
+      log$info(sprintf("dispatch to %s (%d instances): %s", g, n,
+                       if (p2_dispatch_on(s, g)) "ON" else
+                         paste0("off (DISPATCH_", toupper(g), " = FALSE)")))
+    }
+    for (i in seq_len(nrow(inst))) {
+      if (p2_dispatch_on(s, inst$Group[i]) &&
+          !p2_is_dir(file.path(inst$Folder[i], "userconf"))) {
+        log$warn(paste0(inst$Instance[i], ": ", inst$Folder[i],
+                        "\\userconf not found"))
+      }
+    }
+  }
   0L
 }
 
@@ -322,6 +404,12 @@ p2_main <- function(args) {
   log <- p2_log_open(s$LOG_DIR, as.Date(format(now, "%Y-%m-%d")))
   tryCatch({
     if ("--check" %in% args) return(p2_check(s, log))
+    if ("--dispatch" %in% args) {
+      i <- match("--dispatch", args)
+      if (length(args) < i + 2) stop("--dispatch needs SUBFOLDER FILE",
+                                     call. = FALSE)
+      return(p2_dispatch(s, args[i + 1], args[i + 2], log))
+    }
     if ("--try" %in% args) return(p2_try(s, log))
     job <- opt("--run-job")
     if (!is.null(job)) return(p2_run_job(s, job, now, log))
@@ -542,6 +630,42 @@ p2_tick_self_test <- function() {
   writeLines("Name,Command", file.path(s5$CONFIG_DIR, "jobs.csv"))
   check("a list that does not load fails it",
         p2_check(s5, log, run = ok_sftp), 1L)
+
+  cat("\ndispatch into the instances\n")
+  s6 <- s
+  s6$CONFIG_DIR <- file.path(tmp, "config6")
+  dir.create(s6$CONFIG_DIR)
+  for (n in c("HK50", "HK01")) {
+    dir.create(file.path(tmp, "inst", n, "userconf", "LuldDir"),
+               recursive = TRUE)
+  }
+  writeLines(c("Group,Instance,Folder",
+               paste0("pilot,HK50,", tmp, "/inst/HK50"),
+               paste0("prod,HK01,", tmp, "/inst/HK01")),
+             file.path(s6$CONFIG_DIR, "instances.csv"))
+  f <- file.path(tmp, "limitUpDown.csv")
+  writeLines("v1", f)
+  dest <- function(n) file.path(tmp, "inst", n, "userconf", "LuldDir",
+                                "limitUpDown.csv")
+  check("both flags FALSE (the default): nothing copied",
+        c(p2_dispatch(s6, "LuldDir", f, log), file.exists(dest("HK50")),
+          file.exists(dest("HK01"))), c(0L, 0L, 0L))
+  s6$DISPATCH_PILOT <- TRUE
+  p2_dispatch(s6, "LuldDir", f, log)
+  check("pilot on: pilot only",
+        c(file.exists(dest("HK50")), file.exists(dest("HK01"))), c(TRUE, FALSE))
+  s6$DISPATCH_PROD <- TRUE
+  writeLines("v2", f)
+  check("both on: both, and an old copy replaced",
+        c(p2_dispatch(s6, "LuldDir", f, log) == 0L, readLines(dest("HK50")),
+          readLines(dest("HK01"))), c("TRUE", "v2", "v2"))
+  check("no temporary file left",
+        length(list.files(file.path(tmp, "inst"), "phase2tmp", recursive = TRUE)),
+        0L)
+  check("a missing userconf folder fails the job",
+        p2_dispatch(s6, "TdDir", f, log), 1L)
+  check("{here} is this folder, with backslashes",
+        grepl("\\\\tick.cmd$", p2_fill_command("{here}\\tick.cmd", list())), TRUE)
 
   cat("\nthe weekend\n")
   check("a Saturday does nothing",

@@ -27,6 +27,22 @@ Run `deploy.cmd` again after any change: it replaces the task, never
 doubles it. To stop: `schtasks /delete /tn "Phase2 Nova tick" /f`. The
 task runs while you are logged on.
 
+## Dispatch into the Nova instances
+
+Each LULD and TD job copies the file that arrived into every instance of
+`config\instances.csv` (`Group,Instance,Folder`, Group `pilot` or
+`prod`) into `<Folder>\userconf\<subfolder>`, through a temporary name so
+an instance never reads half a file. Its command is
+`"{here}\tick.cmd" --dispatch <subfolder> {in:luld_1}`; the example list
+says `CHANGEME_LULD` / `CHANGEME_TD`, the real one names the LULD and TD
+folders.
+
+**Two flags in `settings.r`, `DISPATCH_PILOT` and `DISPATCH_PROD`, both
+`FALSE` unless set.** A group switched off is not touched: the file still
+arrives, is logged, and the job says `not dispatched`. `tick.cmd --check`
+(and so `deploy.cmd`) shows each flag. Every copy is a `dispatched` line
+in the transfers log; a missing `userconf` folder fails the job (mailed).
+
 ## The transfers log
 
 `logs\transfers-YYYYMMDD.csv`: one line per file sent or arrived, when,

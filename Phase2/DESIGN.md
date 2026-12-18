@@ -148,11 +148,12 @@ lives on Nova today makes an SG -> AB `out` row:
   and China's limits (cutoff 09:03) must reach Nova by its 09:15 auction.
   Each run adds the venues whose `markets.csv` cutoff it is just after. The five windows are set in
   `jobs.csv`, after the cutoffs they are meant to catch.
-- **LimitUpDown and TradingData copy their file to the environments**
-  (`OUT_TEST`/`OUT_PILOT`/`OUT_PROD`, `OUTPUT_PATH`). On AB those paths are
-  the outgoing folder the `out` rows read; Nova then copies what arrives
-  into its Test, Pilot and Prod folders, with one `copy` job per arrival
-  in its `jobs.csv` (`cmd /c copy /y {in:luld_1} <folder>`). No code.
+- **Nova dispatches LULD and TD into its instances** (2026-12-18): each
+  arrival's job copies the file into the LULD or TD folder under
+  `userconf` (named in `jobs.csv`) of every pilot and prod instance in
+  `config/instances.csv`, each group behind its own flag in `settings.r`
+  (`DISPATCH_PILOT`, `DISPATCH_PROD`, FALSE unless set), since these are
+  production folders. `tick.r --dispatch SUBFOLDER FILE`.
 - **A job waits only for what is in its `Needs`.** Every input is an `in`
   row, so a missing one is always an alert. One left out of `Needs` (for
   example a file that rarely changes, or one TradingData treats as
