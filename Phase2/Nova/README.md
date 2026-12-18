@@ -31,11 +31,10 @@ task runs while you are logged on.
 
 Each LULD and TD job copies the file that arrived into every instance of
 `config\instances.csv` (`Group,Instance,Folder`, Group `pilot` or
-`prod`) into `<Folder>\userconf\<subfolder>`, through a temporary name so
-an instance never reads half a file. Its command is
-`"{here}\tick.cmd" --dispatch <subfolder> {in:luld_1}`; the example list
-says `CHANGEME_LULD` / `CHANGEME_TD`, the real one names the LULD and TD
-folders.
+`prod`): `limitUpDown.csv` into `<Folder>\userconf\HistoData`,
+`TradingData.csv` into `<Folder>\userconf\Referential`, through a
+temporary name so an instance never reads half a file. Its command is
+`"{here}\tick.cmd" --dispatch HistoData {in:luld_1}`.
 
 **Two flags in `settings.r`, `DISPATCH_PILOT` and `DISPATCH_PROD`, both
 `FALSE` unless set.** A group switched off is not touched: the file still

@@ -149,8 +149,8 @@ lives on Nova today makes an SG -> AB `out` row:
   Each run adds the venues whose `markets.csv` cutoff it is just after. The five windows are set in
   `jobs.csv`, after the cutoffs they are meant to catch.
 - **Nova dispatches LULD and TD into its instances** (2026-12-18): each
-  arrival's job copies the file into the LULD or TD folder under
-  `userconf` (named in `jobs.csv`) of every pilot and prod instance in
+  arrival's job copies the file into `userconf\HistoData` (LULD) or
+  `userconf\Referential` (TD) of every pilot and prod instance in
   `config/instances.csv`, each group behind its own flag in `settings.r`
   (`DISPATCH_PILOT`, `DISPATCH_PROD`, FALSE unless set), since these are
   production folders. `tick.r --dispatch SUBFOLDER FILE`.
