@@ -44,6 +44,15 @@ p2_sftp_put <- function(s, local, name, run = system2) {
 # -o options (--check adds StrictHostKeyChecking=accept-new, so the hub's
 # key is saved the first time and checked after).
 p2_sftp_batch <- function(s, lines, run = system2, opts = character(0)) {
+  r <- p2_sftp_run(s, lines, run, opts)
+  if (r$status == 0) return("")
+  msg <- trimws(r$out[nzchar(trimws(r$out))])
+  paste0("sftp exit ", r$status, if (length(msg)) paste0(": ",
+                                                       paste(msg, collapse = " ")))
+}
+
+# One batch: list(status, out), out being sftp's lines (stdout and stderr).
+p2_sftp_run <- function(s, lines, run = system2, opts = character(0)) {
   batch <- tempfile("phase2-sftp-", fileext = ".txt")
   on.exit(unlink(batch))
   writeLines(lines, batch)
@@ -56,10 +65,64 @@ p2_sftp_batch <- function(s, lines, run = system2, opts = character(0)) {
     stdout = TRUE, stderr = TRUE)),
     error = function(e) structure(conditionMessage(e), status = -1L))
   status <- attr(out, "status")
-  if (is.null(status) || status == 0) return("")
-  msg <- trimws(out[nzchar(trimws(out))])
-  paste0("sftp exit ", status, if (length(msg)) paste0(": ",
-                                                       paste(msg, collapse = " ")))
+  list(status = if (is.null(status)) 0L else as.integer(status),
+       out = as.character(out))
+}
+
+p2_hub_path <- function(folder, name) {
+  f <- gsub("^/+|/+$", "", folder)
+  if (nzchar(f)) paste0(f, "/", name) else name
+}
+
+# The files of a folder on the hub, or one file (data.frame name, time).
+# "-ls": a missing file is no error, just no line. Stops on a lost link.
+p2_hub_ls <- function(s, path, run = system2, now = Sys.time()) {
+  r <- p2_sftp_run(s, sprintf('-ls -ln "%s"', path), run)
+  if (r$status != 0) {
+    stop("sftp exit ", r$status, ": ",
+         paste(trimws(r$out[nzchar(trimws(r$out))]), collapse = " "),
+         call. = FALSE)
+  }
+  p2_ls_parse(r$out, now)
+}
+
+# An in row: is a new copy on the hub? Then download it to SaveTo (through
+# <name>.part) and record it. TRUE when it arrived. The hub's time decides;
+# if its listing gives none, the download is compared with the copy kept.
+p2_fetch <- function(s, row, day, st, log, run = system2, act = TRUE,
+                     now = Sys.time()) {
+  name <- p2_fill(row$File, day)
+  remote <- p2_hub_path(row$Folder, name)
+  ls <- p2_hub_ls(s, remote, run, now)
+  ls <- ls[ls$name == name, , drop = FALSE]
+  if (!nrow(ls)) return(FALSE)
+  t <- ls$time[1]
+  if (!p2_in_arrived(row, day, t, p2_last(st, "in", row$Name, "arrived"))) {
+    return(FALSE)
+  }
+  dest <- file.path(row$SaveTo, name)
+  if (!act) {
+    log$info(paste0("would fetch in ", row$Name, ": ", remote, " (",
+                    p2_stamp(t), ")"))
+    return(FALSE)
+  }
+  dir.create(row$SaveTo, recursive = TRUE, showWarnings = FALSE)
+  part <- paste0(dest, ".part")
+  why <- p2_sftp_batch(s, sprintf('get "%s" "%s"', remote,
+                                  gsub("\\", "/", part, fixed = TRUE)), run)
+  if (nzchar(why) || !file.exists(part)) {
+    unlink(part)
+    stop("fetch ", remote, ": ", why, call. = FALSE)
+  }
+  if (!isTRUE(file.rename(part, dest))) {
+    unlink(part)
+    stop("could not write ", dest, call. = FALSE)
+  }
+  p2_add(st, "in", row$Name, "arrived", p2_stamp(t))
+  p2_transfer_log(s, "arrived", row$Name, name, t)
+  log$ok(paste0("in ", row$Name, ": ", remote, " (", p2_stamp(t), ") -> ",
+                dest))
+  TRUE
 }
 
 # LOG_DIR/transfers-YYYYMMDD.csv: one line per file sent or arrived, the
@@ -70,10 +133,12 @@ p2_transfer_log <- function(s, event, name, file, modified, when = Sys.time()) {
   p <- file.path(s$LOG_DIR, paste0("transfers-", format(when, "%Y%m%d"),
                                    ".csv"))
   new <- !file.exists(p)
-  mins <- sprintf("%.1f", as.numeric(difftime(when, modified, units = "mins")))
+  mins <- if (is.null(modified)) "" else
+    sprintf("%.1f", as.numeric(difftime(when, modified, units = "mins")))
   cat(if (new) "time,event,name,file,modified,minutes\n",
       paste(format(when, "%Y-%m-%d %H:%M:%S"), event, name, file,
-            p2_stamp(modified), mins, sep = ","), "\n",
+            if (is.null(modified)) "" else p2_stamp(modified), mins,
+            sep = ","), "\n",
       file = p, append = TRUE, sep = "")
 }
 
@@ -178,16 +243,13 @@ p2_tick <- function(s, now, log, run = system2, start = p2_start_job,
   ins <- cfg[["in"]]
   for (i in seq_len(nrow(ins))) {
     row <- ins[i, ]
-    path <- file.path(row$Folder, p2_fill(row$File, day))
+    path <- p2_hub_path(row$Folder, p2_fill(row$File, day))
     if (p2_in_check_due(row, day, now, st)) {
-      mt <- p2_mtime(path)
-      if (p2_in_arrived(row, day, mt)) {
-        if (act) {
-          p2_add(st, "in", row$Name, "arrived", p2_stamp(mt))
-          p2_transfer_log(s, "arrived", row$Name, basename(path), mt)
-          log$ok(paste0("in ", row$Name, ": ", path, " (", p2_stamp(mt), ")"))
-        } else log$info(paste0("would take as in ", row$Name, ": ", path))
-      }
+      tryCatch(p2_fetch(s, row, day, st, log, run, act, now),
+               error = function(e) {
+                 log$warn(paste0("in ", row$Name, ": ", conditionMessage(e)))
+                 failed <<- TRUE
+               })
     }
     if (p2_in_late(row, day, now, st)) {
       alert("in", row$Name, "late", paste("LATE in", row$Name),
@@ -295,8 +357,9 @@ p2_dispatch <- function(s, sub, file, log) {
 # -- ping: both directions at once ----------------------------------------
 
 # Puts phase2-ping-nova-<now>.txt on the hub, for AB's --ping to see, and
-# lists the pings AB sent (phase2-ping-ab-<when>.txt) in the folders in.csv
-# watches: when each was sent, when it landed on Nova, the minutes between.
+# lists the pings AB sent (phase2-ping-ab-<when>.txt) in the hub folders
+# in.csv fetches from: when each was sent, when it reached the hub, the
+# minutes between.
 p2_ping <- function(s, log, run = system2, now = Sys.time(), keep = 5) {
   name <- paste0("phase2-ping-nova-", format(now, "%Y%m%d-%H%M%S"), ".txt")
   local <- file.path(tempdir(), name)
@@ -314,13 +377,18 @@ p2_ping <- function(s, log, run = system2, now = Sys.time(), keep = 5) {
   cfg <- p2_load(s$CONFIG_DIR)
   seen <- NULL
   for (d in unique(cfg[["in"]]$Folder)) {
-    f <- list.files(d, "^phase2-ping-ab-[0-9]{8}-[0-9]{6}[.]txt$",
-                    full.names = TRUE)
-    if (!length(f)) next
-    sent <- as.POSIXct(sub("^phase2-ping-ab-([0-9]{8}-[0-9]{6})[.]txt$", "\\1",
-                           basename(f)), format = "%Y%m%d-%H%M%S")
-    seen <- rbind(seen, data.frame(name = basename(f), sent = sent,
-                                   landed = file.info(f)$mtime, folder = d,
+    ls <- tryCatch(p2_hub_ls(s, if (nzchar(d)) d else ".", run, now),
+                   error = function(e) {
+                     log$fail(paste("AB -> Nova:", conditionMessage(e)))
+                     NULL
+                   })
+    if (is.null(ls)) return(1L)
+    pat <- "^phase2-ping-ab-([0-9]{8}-[0-9]{6})[.]txt$"
+    ls <- ls[grepl(pat, ls$name), , drop = FALSE]
+    if (!nrow(ls)) next
+    sent <- as.POSIXct(sub(pat, "\\1", ls$name), format = "%Y%m%d-%H%M%S")
+    seen <- rbind(seen, data.frame(name = ls$name, sent = sent,
+                                   landed = ls$time, folder = d,
                                    stringsAsFactors = FALSE))
   }
   if (is.null(seen)) {
@@ -329,7 +397,7 @@ p2_ping <- function(s, log, run = system2, now = Sys.time(), keep = 5) {
   }
   seen <- seen[order(seen$sent), ]
   for (i in tail(seq_len(nrow(seen)), keep)) {
-    log$ok(sprintf("AB -> Nova: %s: sent %s, landed %s (%s), %.1f min",
+    log$ok(sprintf("AB -> Nova: %s: sent %s, on the hub %s (%s), %.1f min",
                    seen$name[i], format(seen$sent[i], "%Y-%m-%d %H:%M:%S"),
                    format(seen$landed[i], "%H:%M:%S"), seen$folder[i],
                    as.numeric(difftime(seen$landed[i], seen$sent[i],
@@ -391,9 +459,10 @@ p2_check <- function(s, log, run = system2) {
     log$warn(paste0("out.csv ", cfg$out$Name[i], ": folder ",
                     cfg$out$Folder[i], " not found"))
   }
-  for (i in seq_len(nrow(cfg[["in"]]))) if (!p2_is_dir(cfg[["in"]]$Folder[i])) {
-    log$warn(paste0("in.csv ", cfg[["in"]]$Name[i], ": folder ",
-                    cfg[["in"]]$Folder[i], " not found"))
+  for (i in seq_len(nrow(cfg[["in"]]))) if (!p2_is_dir(cfg[["in"]]$SaveTo[i])) {
+    log$warn(paste0("in.csv ", cfg[["in"]]$Name[i], ": SaveTo ",
+                    cfg[["in"]]$SaveTo[i], " not found (made at the first ",
+                    "download)"))
   }
   if (!any(nzchar(s$EMAIL_TO))) {
     log$warn("EMAIL_TO is empty: alerts are only logged, never mailed")
@@ -515,12 +584,13 @@ p2_tick_self_test <- function() {
   dir.create(tmp)
   on.exit(unlink(tmp, recursive = TRUE))
   dir.create(file.path(tmp, "config"))
-  for (d in c("drop", "inbox", "hub")) dir.create(file.path(tmp, d))
+  for (d in c("drop", "inbox", "hub", "hub/fromab")) dir.create(file.path(tmp, d))
   writeLines(c("Name,Folder,File,DelayMin,From,Until",
                paste0("cc,", tmp, "/drop,CrossCode.csv,10,06:00,06:45")),
              file.path(tmp, "config", "out.csv"))
-  writeLines(c("Name,Folder,File,From,Until",
-               paste0("zip,", tmp, "/inbox,phase1-{YYYYMMDD}.zip,18:15,19:30")),
+  writeLines(c("Name,Folder,File,From,Until,SaveTo",
+               paste0("zip,fromab,phase1-{YYYYMMDD}.zip,18:15,19:30,", tmp,
+                      "/inbox")),
              file.path(tmp, "config", "in.csv"))
   writeLines(c("Name,Command,Needs,NotBefore,Until",
                "historical,Rscript historical.r {in:zip},zip,18:15,21:00"),
@@ -535,15 +605,44 @@ p2_tick_self_test <- function() {
     writeLines("x", path)
     Sys.setFileTime(path, when)
   }
-  # The hub: reads the batch file and copies the file to hub/<remote name>.
+  # The hub, as sftp answers a batch: put, get and -ls -ln on tmp/hub.
   calls <- list()
   fake_sftp <- function(exe, args, ...) {
-    calls[[length(calls) + 1]] <<- args
-    batch <- gsub("\"", "", args[2])
-    m <- regmatches(readLines(batch), regexec('^put "(.*)" "(.*)"$',
-                                              readLines(batch)))[[1]]
-    file.copy(m[2], file.path(tmp, "hub", m[3]), overwrite = TRUE)
-    character(0)
+    batch <- readLines(gsub("\"", "", args[2]))
+    out <- character(0)
+    for (b in batch) {
+      m <- regmatches(b, regexec('^(put|get|-ls -ln) "([^"]*)"( "([^"]*)")?$',
+                                 b))[[1]]
+      m <- m[-4]                       # m[2] the command, m[3], m[4] its paths
+      out <- c(out, paste("sftp>", b))
+      if (m[2] == "put") {
+        calls[[length(calls) + 1]] <<- args
+        file.copy(m[3], file.path(tmp, "hub", m[4]), overwrite = TRUE)
+      } else if (m[2] == "get") {
+        src <- file.path(tmp, "hub", m[3])
+        if (!file.exists(src)) {
+          return(structure(c(out, paste0('File "/', m[3], '" not found.')),
+                           status = 1L))
+        }
+        file.copy(src, m[4], overwrite = TRUE)
+      } else {
+        p <- file.path(tmp, "hub", m[3])
+        f <- if (p2_is_dir(p)) list.files(p, full.names = TRUE) else
+          if (file.exists(p)) p else character(0)
+        if (!length(f)) out <- c(out, paste0("Can't ls: \"/", m[3],
+                                             "\" not found"))
+        for (x in f) {
+          t <- file.info(x)$mtime
+          out <- c(out, sprintf("-rw-r--r--    1 1001     1001 %10d %s %2d %s %s",
+                                file.info(x)$size,
+                                month.abb[as.integer(format(t, "%m"))],
+                                as.integer(format(t, "%d")), format(t, "%H:%M"),
+                                if (p2_is_dir(p)) paste0(m[3], "/", basename(x))
+                                else m[3]))
+        }
+      }
+    }
+    out
   }
   started <- character(0)
   fake_start <- function(s, name) started <<- c(started, name)
@@ -580,7 +679,7 @@ p2_tick_self_test <- function() {
   cat("\na zip from AB, then historical\n")
   tick(T(18, 30))
   check("no zip yet: no job", started, character(0))
-  touch(file.path(tmp, "inbox", "phase1-20261216.zip"), T(18, 50))
+  touch(file.path(tmp, "hub", "fromab", "phase1-20261216.zip"), T(18, 50))
   tick(T(18, 51))
   check("it arrives: the job that needs it starts", started, "historical")
   tick(T(18, 52))
@@ -596,12 +695,12 @@ p2_tick_self_test <- function() {
   cat("\nlate, then in after all\n")
   s2 <- s
   s2$STATE_DIR <- file.path(tmp, "state2")
-  unlink(file.path(tmp, "inbox", "phase1-20261216.zip"))
+  unlink(file.path(tmp, "hub", "fromab", "phase1-20261216.zip"))
   mails <- character(0)
   p2_tick(s2, T(19, 31), log, run = fake_sftp, start = fake_start,
           mail = fake_mail)
   check("no zip by Until: LATE in", "[Phase2] Nova LATE in zip" %in% mails, TRUE)
-  touch(file.path(tmp, "inbox", "phase1-20261216.zip"), T(19, 40))
+  touch(file.path(tmp, "hub", "fromab", "phase1-20261216.zip"), T(19, 40))
   p2_tick(s2, T(19, 41), log, run = fake_sftp, start = fake_start,
           mail = fake_mail)
   check("then NOW IN", "[Phase2] Nova NOW IN zip" %in% mails, TRUE)
@@ -637,7 +736,8 @@ p2_tick_self_test <- function() {
   writeLines(c("Name,Folder,File,DelayMin,From,Until",
                paste0("cas,", tmp, "/drop,hk-hkex-cas.csv,5,*,*")),
              file.path(s4$CONFIG_DIR, "out.csv"))
-  writeLines("Name,Folder,File,From,Until", file.path(s4$CONFIG_DIR, "in.csv"))
+  writeLines("Name,Folder,File,From,Until,SaveTo",
+             file.path(s4$CONFIG_DIR, "in.csv"))
   writeLines("Name,Command,Needs,NotBefore,Until",
              file.path(s4$CONFIG_DIR, "jobs.csv"))
   touch(file.path(tmp, "drop", "hk-hkex-cas.csv"),
@@ -674,8 +774,8 @@ p2_tick_self_test <- function() {
   writeLines(c("Name,Folder,File,DelayMin,From,Until",
                paste0("cc,", tmp, "/drop,CrossCode.csv,5,*,*")),
              file.path(s5$CONFIG_DIR, "out.csv"))
-  writeLines(c("Name,Folder,File,From,Until",
-               "zip,C:/path/to/from_ab,phase1-{YYYYMMDD}.zip,18:15,19:30"),
+  writeLines(c("Name,Folder,File,From,Until,SaveTo",
+               "zip,CHANGEME,phase1-{YYYYMMDD}.zip,18:15,19:30,C:/path/to/from_ab"),
              file.path(s5$CONFIG_DIR, "in.csv"))
   writeLines("Name,Command,Needs,NotBefore,Until",
              file.path(s5$CONFIG_DIR, "jobs.csv"))
@@ -738,15 +838,15 @@ p2_tick_self_test <- function() {
   s7 <- s
   s7$CONFIG_DIR <- file.path(tmp, "config7")
   dir.create(s7$CONFIG_DIR)
-  dir.create(file.path(tmp, "inbox7"))
+  dir.create(file.path(tmp, "hub", "inbox7"))
   writeLines("Name,Folder,File,DelayMin,From,Until",
              file.path(s7$CONFIG_DIR, "out.csv"))
-  writeLines(c("Name,Folder,File,From,Until",
-               paste0("luld_1,", tmp, "/inbox7,limitUpDown.csv,07:31,07:56")),
+  writeLines(c("Name,Folder,File,From,Until,SaveTo",
+               paste0("luld_1,inbox7,limitUpDown.csv,07:31,07:56,", tmp, "/in7")),
              file.path(s7$CONFIG_DIR, "in.csv"))
   writeLines("Name,Command,Needs,NotBefore,Until",
              file.path(s7$CONFIG_DIR, "jobs.csv"))
-  pf <- file.path(tmp, "inbox7", "phase2-ping-ab-20261218-090000.txt")
+  pf <- file.path(tmp, "hub", "inbox7", "phase2-ping-ab-20261218-090000.txt")
   writeLines("x", pf)
   Sys.setFileTime(pf, as.POSIXct("2026-12-18 09:02:00"))
   got <- character(0)

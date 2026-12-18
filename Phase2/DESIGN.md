@@ -91,8 +91,13 @@ Name,Folder,File,From,Until
 zip,C:/path/to/inbox,phase1-{YYYYMMDD}.zip,18:15,19:30
 ```
 
-- **On Nova**, `Folder` is where the hub delivers. The file has arrived
-  when its modified time is after `From` today.
+- **On Nova**, AB's files wait on SG's SFTP hub (the user, 2026-12-18),
+  so Nova fetches them as AB does: `Folder` is the folder on the hub,
+  `SaveTo` the folder on Nova. Each tick in the window lists the file
+  (`-ls -ln`, which sftp formats itself, in this machine's clock, to the
+  minute); a time at or after `From` that is not the copy already fetched
+  is downloaded (`<name>.part`, renamed when complete). Arrived means
+  downloaded.
 - **On AB**, `Folder` is the folder on the transfer server, plus a
   `SaveTo` column: the share folder it is downloaded to. Each tick in the
   window asks the server for the file's time (SFTP `stat`, or curl's
@@ -194,7 +199,7 @@ Since LULD and TD no longer need the zip, the evening extract can be
 arrived: `time,event,name,file,modified,minutes`. `time` is the clock when
 the send finished or the arrival was seen; `modified` is the file's time
 (the local file for a send; the transfer server's for an AB arrival; the
-delivered file's on Nova); `minutes` is the gap. Reading a Nova `sent`
+hub's for a Nova arrival); `minutes` is the gap. Reading a Nova `sent`
 line against AB's `arrived` line for the same file gives how long the hub
 takes to deliver, and the other way round; an arrival's own `minutes` is
 how long the file sat before a tick saw it. It is what the job times are
@@ -273,7 +278,8 @@ past markets.
 ## To find out on the first days
 
 - `UPLOAD_DIR`: which folder of AB's transfer server reaches SG (`--try`),
-  and where on SG a file from AB lands (Nova's `in.csv` `Folder`).
+  and which folder of SG's hub a file from AB lands in (Nova's `in.csv`
+  `Folder`).
 - Whether AB's transfer server gives each file's time over SFTP. If
   not, AB compares the file's content with the copy last fetched.
 - Whether the hub delivers a file still being written over SFTP. If it

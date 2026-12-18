@@ -244,7 +244,7 @@ p2_unlock <- function(path) invisible(suppressWarnings(file.remove(path)))
 
 P2_HEADERS <- list(
   out = c("Name", "Folder", "File", "DelayMin", "From", "Until"),
-  "in" = c("Name", "Folder", "File", "From", "Until"),
+  "in" = c("Name", "Folder", "File", "From", "Until", "SaveTo"),
   jobs = c("Name", "Command", "Needs", "NotBefore", "Until"))
 
 p2_csv <- function(path) {
@@ -369,9 +369,45 @@ p2_in_check_due <- function(row, day, now, st) {
   now >= p2_at(day, row$From) && !p2_has(st, "in", row$Name, "arrived")
 }
 
-# On Nova a file has arrived when it is modified after From.
-p2_in_arrived <- function(row, day, mtime) {
-  !is.null(mtime) && mtime > p2_at(day, row$From)
+# A file AB sent is on the hub; it is new when the hub's time for it is
+# at or after From (the hub gives the minute only) and is not the copy already fetched.
+p2_in_arrived <- function(row, day, mtime, last = "") {
+  !is.null(mtime) && mtime >= p2_at(day, row$From) &&
+    !identical(p2_stamp(mtime), last)
+}
+
+# The files of one `ls -ln` from sftp (which formats the time itself, in
+# this machine's clock, to the minute): a data.frame name, time. A time
+# with no year is this year's, or last year's when that would be ahead.
+P2_LS_LINE <- paste0("^[-l]\\S{9}\\S*\\s+\\S+\\s+\\S+\\s+\\S+\\s+\\d+\\s+",
+                     "([A-Z][a-z]{2})\\s+(\\d{1,2})\\s+(\\d{1,2}:\\d{2}|\\d{4})\\s+(.+)$")
+
+p2_ls_parse <- function(lines, now = Sys.time()) {
+  lines <- sub("\r$", "", lines)
+  m <- regmatches(lines, regexec(P2_LS_LINE, lines))
+  m <- m[vapply(m, length, integer(1)) == 5]
+  out <- data.frame(name = character(0), stringsAsFactors = FALSE)
+  out$time <- as.POSIXct(character(0))
+  for (x in m) {
+    mon <- match(x[2], month.abb)
+    if (is.na(mon)) next
+    if (grepl(":", x[4])) {
+      t <- as.POSIXct(sprintf("%s-%02d-%02d %s:00", format(now, "%Y"), mon,
+                              as.integer(x[3]), x[4]))
+      if (!is.na(t) && t > now + 86400) {
+        t <- as.POSIXct(sprintf("%d-%02d-%02d %s:00",
+                                as.integer(format(now, "%Y")) - 1L, mon,
+                                as.integer(x[3]), x[4]))
+      }
+    } else {
+      t <- as.POSIXct(sprintf("%s-%02d-%02d 00:00:00", x[4], mon,
+                              as.integer(x[3])))
+    }
+    if (is.na(t)) next
+    out <- rbind(out, data.frame(name = basename(x[5]), time = t,
+                                 stringsAsFactors = FALSE))
+  }
+  out
 }
 
 p2_in_late <- function(row, day, now, st) {
@@ -425,7 +461,7 @@ p2_fill_command <- function(command, paths) {
 p2_in_paths <- function(ins, day) {
   p <- list()
   for (i in seq_len(nrow(ins))) {
-    p[[ins$Name[i]]] <- gsub("/", "\\", file.path(ins$Folder[i],
+    p[[ins$Name[i]]] <- gsub("/", "\\", file.path(ins$SaveTo[i],
                                                  p2_fill(ins$File[i], day)),
                              fixed = TRUE)
   }
@@ -519,8 +555,8 @@ p2_common_self_test <- function() {
   dir.create(cd)
   writeLines(c("Name,Folder,File,DelayMin,From,Until",
                "cc,C:/x,CrossCode.csv,10,06:00,06:45"), file.path(cd, "out.csv"))
-  writeLines(c("Name,Folder,File,From,Until",
-               "zip,C:/in,phase1-{YYYYMMDD}.zip,18:15,19:30"),
+  writeLines(c("Name,Folder,File,From,Until,SaveTo",
+               "zip,fromab,phase1-{YYYYMMDD}.zip,18:15,19:30,C:/in"),
              file.path(cd, "in.csv"))
   writeLines(c("Name,Command,Needs,NotBefore,Until",
                "historical,Rscript historical.r {in:zip},zip,18:15,21:00"),
@@ -587,9 +623,26 @@ p2_common_self_test <- function() {
         FALSE)
   check("after Until: still looked for", p2_in_check_due(irow, day, T(9, 0), st),
         TRUE)
-  check("modified before From: not arrived",
+  check("on the hub from before From: not arrived",
         p2_in_arrived(irow, day, T(7, 20)), FALSE)
-  check("modified after From: arrived", p2_in_arrived(irow, day, T(7, 40)), TRUE)
+  check("after From: arrived", p2_in_arrived(irow, day, T(7, 40)), TRUE)
+  check("in From's own minute: arrived (the hub gives minutes)",
+        p2_in_arrived(irow, day, p2_at(day, irow$From)), TRUE)
+  check("the copy already fetched: not again",
+        p2_in_arrived(irow, day, T(7, 40), "2026-12-16 07:40:00"), FALSE)
+
+  cat("\nreading sftp's ls -ln\n")
+  ls <- p2_ls_parse(c('sftp> -ls -ln "fromab"',
+    "-rw-r--r--    1 1001     1001         79 Dec 16 07:40 fromab/limitUpDown.csv",
+    "-rw-r--r--    1 1001     1001        512 Oct 14  2025 fromab/old.zip",
+    "drwxr-xr-x    2 1001     1001       4096 Dec 16 07:00 fromab/sub",
+    "-rw-******    ? 0        0               8 Dec 16 07:41 fromab/odd.csv\r",
+    "Can't ls: \"/x\" not found"), now = T(8, 0))
+  check("files only, with their names",
+        ls$name, c("limitUpDown.csv", "old.zip", "odd.csv"))
+  check("a recent one: this year, to the minute",
+        format(ls$time, "%Y-%m-%d %H:%M"),
+        c("2026-12-16 07:40", "2025-10-14 00:00", "2026-12-16 07:41"))
   check("not in by Until: late", p2_in_late(irow, day, T(7, 51), st), TRUE)
   p2_add(st, "in", "luld_1", "alert", "late")
   p2_add(st, "in", "luld_1", "arrived", "2026-12-16 07:58:00")
@@ -616,7 +669,7 @@ p2_common_self_test <- function() {
         p2_fill_command("Rscript h.r {in:zip}", list(zip = "C:/in/z.zip")),
         "Rscript h.r C:/in/z.zip")
   check("an in row's path is a Windows path, for cmd's copy",
-        p2_in_paths(data.frame(Name = "zip", Folder = "C:/in",
+        p2_in_paths(data.frame(Name = "zip", SaveTo = "C:/in",
                                File = "phase1-{YYYYMMDD}.zip",
                                stringsAsFactors = FALSE), day)$zip,
         "C:\\in\\phase1-20261216.zip")
