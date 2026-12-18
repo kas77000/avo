@@ -32,6 +32,16 @@ runs while you are logged on (the `S:` drive is only there then).
 Nothing else changes: the same lists, state and alerts. `--try` checks it
 the same way. Switch back with `XFER = "sftp"`.
 
+## Is the link working? ping.cmd
+
+Double-click `ping.cmd` on both machines (or `python tick.py --ping`), then once
+more on the first. Each run sends a small `phase2-ping-<side>-<time>.txt`
+to the other side and lists the last pings the other side sent: when each
+was sent, when it arrived, the minutes between. Nothing in either list is
+touched. A `no ping yet` line on the first run is normal; still none
+after both have run means that direction does not work. The two machines'
+clocks are compared as they are, so a few seconds either way is noise.
+
 ## The transfers log
 
 `logs\transfers-YYYYMMDD.csv`: one line per file sent or arrived, when,

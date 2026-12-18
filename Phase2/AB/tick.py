@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -317,6 +318,56 @@ def check_setup(cfg, xf, log) -> int:
     return 0
 
 
+PING_FROM_NOVA = re.compile(r"phase2-ping-nova-(\d{8}-\d{6})\.txt$")
+
+
+def ping(cfg, xf, log, now=None, keep=5) -> int:
+    """Both directions at once.  Uploads phase2-ping-ab-<now>.txt to
+    UPLOAD_DIR, for Nova's --ping to see, and lists the pings Nova sent
+    (phase2-ping-nova-<when>.txt) in the folders in.csv fetches from: when
+    each was sent, when it reached the server, the minutes between.  The
+    two clocks are compared as they are: a few seconds off is normal."""
+    now = now or dt.datetime.now().replace(microsecond=0)
+    name = f"phase2-ping-ab-{now:%Y%m%d-%H%M%S}.txt"
+    rc = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        local = Path(tmp) / name
+        local.write_text(f"Phase2 ping from AB, sent {now:%Y-%m-%d %H:%M:%S}\n",
+                         encoding="utf-8")
+        try:
+            xf.upload(local, cfg["UPLOAD_DIR"], name)
+            log.ok(f"AB -> Nova: sent {name} to {cfg['UPLOAD_DIR']}; run "
+                   f"--ping on Nova to see it arrive")
+        except XferError as e:
+            log.fail(f"AB -> Nova: {e}")
+            rc = 1
+    try:
+        _o, ins, _j = schedule.load(cfg["CONFIG_DIR"], side="ab")
+    except schedule.ConfigError as e:
+        log.fail(f"config: {e}")
+        return 1
+    seen = []
+    for folder in sorted({i.folder for i in ins}):
+        try:
+            for n, mt in xf.listdir(folder):
+                m = PING_FROM_NOVA.match(n)
+                if m:
+                    sent = dt.datetime.strptime(m.group(1), "%Y%m%d-%H%M%S")
+                    seen.append((sent, mt, folder, n))
+        except XferError as e:
+            log.fail(f"Nova -> AB: {e}")
+            return 1
+    if not seen:
+        log.warn("Nova -> AB: no ping from Nova yet: run --ping on Nova, "
+                 "then this again")
+        return rc
+    for sent, mt, folder, n in sorted(seen)[-keep:]:
+        mins = (mt - sent).total_seconds() / 60
+        log.ok(f"Nova -> AB: {n}: sent {sent:%Y-%m-%d %H:%M:%S}, on the "
+               f"server {mt:%H:%M:%S} ({folder}), {mins:.1f} min")
+    return rc
+
+
 def make_xfer(cfg):
     """The way to the transfer server local_settings.py asks for: XFER
     "sftp" (paramiko) or "curl" (HTTPS), with what each needs set."""
@@ -344,6 +395,9 @@ def main(argv) -> int:
     now = dt.datetime.now().replace(microsecond=0)
     log = logs.Log(Path(cfg["LOG_DIR"]) / f"phase2-{now:%Y%m%d}.log")
     try:
+        if "--ping" in argv:
+            settings.require(cfg, "UPLOAD_DIR")
+            return ping(cfg, xf, log)
         if "--check" in argv:
             settings.require(cfg, "UPLOAD_DIR")
             return check_setup(cfg, xf, log)
@@ -539,6 +593,37 @@ def self_test() -> int:
         (t / "config/jobs.csv").write_text("Name,Command\n", encoding="utf-8")
         check("a list that does not load fails it",
               check_setup(cfg, Sftp(cfg, fake_connect(t / "server")), log), 1)
+
+    print("\n--ping, both ways")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "config").mkdir()
+        (t / "config/out.csv").write_text(
+            "Name,Folder,File,DelayMin,From,Until\n", encoding="utf-8")
+        (t / "config/in.csv").write_text(
+            "Name,Folder,File,From,Until,SaveTo\n"
+            f"cc,sg,CrossCode.csv,*,*,{t / 'share'}\n", encoding="utf-8")
+        (t / "config/jobs.csv").write_text(
+            "Name,Command,Needs,NotBefore,Until\n", encoding="utf-8")
+        cfg = dict(settings.DEFAULTS, UPLOAD_DIR="out",
+                   CONFIG_DIR=str(t / "config"), LOG_DIR=str(t / "logs"))
+        xf = Sftp(cfg, fake_connect(t / "server"))
+        (t / "server/sg").mkdir(parents=True)
+        p = t / "server/sg/phase2-ping-nova-20261218-090000.txt"
+        p.write_text("x")
+        on = dt.datetime(2026, 12, 18, 9, 1, 30).timestamp()
+        os.utime(p, (on, on))
+        (t / "server/sg/CrossCode.csv").write_text("x")
+        lines = []
+        log = logs.Log(stamps=False)
+        log.ok = lambda m: lines.append(m)                  # noqa: E731
+        rc = ping(cfg, xf, log, now=dt.datetime(2026, 12, 18, 9, 5))
+        check("sends its own ping to UPLOAD_DIR",
+              (rc, (t / "server/out/phase2-ping-ab-20261218-090500.txt")
+               .exists()), (0, True))
+        check("and reports Nova's, with the minutes it took",
+              any("phase2-ping-nova-20261218-090000.txt" in m and "1.5 min" in m
+                  for m in lines), True)
 
     print("\nsftp first, curl second")
     base = dict(settings.DEFAULTS, ACCOUNT="a", PASSWORD="p",

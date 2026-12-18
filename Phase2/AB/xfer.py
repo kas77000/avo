@@ -117,6 +117,12 @@ class Sftp:
         return True, (dt.datetime.fromtimestamp(st.st_mtime)
                       if st.st_mtime else None)
 
+    def listdir(self, folder):
+        """[(name, modified time)] of the files in folder."""
+        r = folder.strip("/") or "."
+        return [(a.filename, dt.datetime.fromtimestamp(a.st_mtime))
+                for a in self._do(f"list {r}", lambda c: c.listdir_attr(r))]
+
     def download(self, folder, name, dest):
         dest = Path(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -153,6 +159,19 @@ class FakeClient:
         if not self._p(r).is_file():
             raise FileNotFoundError(2, "No such file")
         return os.stat(self._p(r))
+
+    def listdir_attr(self, r):
+        self.calls.append(("ls", r))
+        d = self._p(r)
+        if not d.is_dir():
+            raise FileNotFoundError(2, "No such folder")
+        out = []
+        for p in sorted(d.iterdir()):
+            if p.is_file():
+                a = os.stat(p)
+                out.append(type("Attr", (), {"filename": p.name,
+                                             "st_mtime": a.st_mtime})())
+        return out
 
     def close(self):
         self.closed = True

@@ -61,6 +61,10 @@ class Curl:
             raise XferError(f"upload {name} to {folder}: curl exit {rc}: "
                             f"{err.strip()}")
 
+    def listdir(self, folder):
+        raise XferError("curl cannot list a folder: --ping needs XFER = "
+                        "\"sftp\"; use --try with curl")
+
     def last_modified(self, folder, name):
         rc, out, err = self._call("-I", self.url(folder, name))
         if rc == CURL_HTTP_ERROR:

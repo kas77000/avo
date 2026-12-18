@@ -42,6 +42,29 @@ arrives, is logged, and the job says `not dispatched`. `tick.cmd --check`
 (and so `deploy.cmd`) shows each flag. Every copy is a `dispatched` line
 in the transfers log; a missing `userconf` folder fails the job (mailed).
 
+## Is the link working? ping.cmd
+
+Double-click `ping.cmd` on both machines (or `tick.cmd --ping`), then once
+more on the first. Each run sends a small `phase2-ping-<side>-<time>.txt`
+to the other side and lists the last pings the other side sent: when each
+was sent, when it arrived, the minutes between. Nothing in either list is
+touched. A `no ping yet` line on the first run is normal; still none
+after both have run means that direction does not work. The two machines'
+clocks are compared as they are, so a few seconds either way is noise.
+
+## The private key
+
+Keep the key file **outside** this folder, so a new copy of Phase2 never
+carries it off or loses it, for example `C:\Users\<you>\.ssh\phase2_key`
+(make the `.ssh` folder if there is none). Point `SFTP_KEY` in `settings.r`
+at it, with forward slashes or doubled backslashes. It must be an OpenSSH
+key (a file starting `-----BEGIN OPENSSH PRIVATE KEY-----` or `-----BEGIN
+RSA PRIVATE KEY-----`); a PuTTY `.ppk` must first be exported with
+PuTTYgen (Conversions, Export OpenSSH key). `deploy.cmd` (through
+`tick.cmd --check`) makes it readable by your account only, since
+`sftp` refuses a key other users can read, and says so if it is inside
+this folder.
+
 ## The transfers log
 
 `logs\transfers-YYYYMMDD.csv`: one line per file sent or arrived, when,

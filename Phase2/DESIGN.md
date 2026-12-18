@@ -236,6 +236,7 @@ A mail that cannot be sent is one `!!` line and changes nothing else.
 | what is due, doing nothing | `python tick.py --dry-run` | `Rscript tick.r --dry-run` |
 | try the link | `python tick.py --try FOLDER` | `Rscript tick.r --try` |
 | check the setup | `python tick.py --check` | `tick.cmd --check` |
+| test both directions | `ping.cmd` (`--ping`) | `ping.cmd` (`--ping`) |
 | install | `deploy.cmd` | `deploy.cmd` |
 | self-test | `python tick.py --self-test` | `Rscript tick.r --self-test` |
 

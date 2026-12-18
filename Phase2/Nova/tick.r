@@ -292,6 +292,66 @@ p2_dispatch <- function(s, sub, file, log) {
   rc
 }
 
+# -- ping: both directions at once ----------------------------------------
+
+# Puts phase2-ping-nova-<now>.txt on the hub, for AB's --ping to see, and
+# lists the pings AB sent (phase2-ping-ab-<when>.txt) in the folders in.csv
+# watches: when each was sent, when it landed on Nova, the minutes between.
+p2_ping <- function(s, log, run = system2, now = Sys.time(), keep = 5) {
+  name <- paste0("phase2-ping-nova-", format(now, "%Y%m%d-%H%M%S"), ".txt")
+  local <- file.path(tempdir(), name)
+  writeLines(paste("Phase2 ping from Nova, sent", format(now)), local)
+  on.exit(unlink(local))
+  rc <- 0L
+  why <- p2_sftp_put(s, local, name, run)
+  if (nzchar(why)) {
+    log$fail(paste("Nova -> AB:", why))
+    rc <- 1L
+  } else {
+    log$ok(paste0("Nova -> AB: sent ", p2_remote(s, name),
+                  "; run --ping on AB to see it arrive"))
+  }
+  cfg <- p2_load(s$CONFIG_DIR)
+  seen <- NULL
+  for (d in unique(cfg[["in"]]$Folder)) {
+    f <- list.files(d, "^phase2-ping-ab-[0-9]{8}-[0-9]{6}[.]txt$",
+                    full.names = TRUE)
+    if (!length(f)) next
+    sent <- as.POSIXct(sub("^phase2-ping-ab-([0-9]{8}-[0-9]{6})[.]txt$", "\\1",
+                           basename(f)), format = "%Y%m%d-%H%M%S")
+    seen <- rbind(seen, data.frame(name = basename(f), sent = sent,
+                                   landed = file.info(f)$mtime, folder = d,
+                                   stringsAsFactors = FALSE))
+  }
+  if (is.null(seen)) {
+    log$warn("AB -> Nova: no ping from AB yet: run --ping on AB, then this again")
+    return(rc)
+  }
+  seen <- seen[order(seen$sent), ]
+  for (i in tail(seq_len(nrow(seen)), keep)) {
+    log$ok(sprintf("AB -> Nova: %s: sent %s, landed %s (%s), %.1f min",
+                   seen$name[i], format(seen$sent[i], "%Y-%m-%d %H:%M:%S"),
+                   format(seen$landed[i], "%H:%M:%S"), seen$folder[i],
+                   as.numeric(difftime(seen$landed[i], seen$sent[i],
+                                       units = "mins"))))
+  }
+  rc
+}
+
+# OpenSSH refuses a private key others can read: --check leaves it readable
+# by this account only (icacls), as Task Scheduler runs the tick as it.
+p2_lock_key <- function(key, log) {
+  out <- suppressWarnings(system2("icacls", c(shQuote(key, type = "cmd"),
+    "/inheritance:r", "/grant:r", paste0(Sys.getenv("USERNAME"), ":R")),
+    stdout = TRUE, stderr = TRUE))
+  if (!is.null(attr(out, "status")) && attr(out, "status") != 0) {
+    log$warn(paste("could not restrict the key to", Sys.getenv("USERNAME"),
+                   ":", paste(out, collapse = " ")))
+  } else {
+    log$ok(paste("key readable by", Sys.getenv("USERNAME"), "only:", key))
+  }
+}
+
 P2_PLACEHOLDERS <- c("changeme", "path/to", "path\\to")
 
 # "file row" of every config row still holding an example value.
@@ -342,6 +402,12 @@ p2_check <- function(s, log, run = system2) {
     log$fail(paste("SFTP_KEY", s$SFTP_KEY, "does not exist"))
     return(1L)
   }
+  if (grepl(normalizePath(p2_here(), winslash = "/"),
+            normalizePath(s$SFTP_KEY, winslash = "/"), fixed = TRUE)) {
+    log$warn(paste("the key is inside the Phase2 folder: keep it outside,",
+                   "so a new copy of the folder never carries or loses it"))
+  }
+  p2_lock_key(s$SFTP_KEY, log)
   why <- p2_sftp_batch(s, "pwd", run, "StrictHostKeyChecking=accept-new")
   if (nzchar(why)) {
     log$fail(why)
@@ -404,6 +470,7 @@ p2_main <- function(args) {
   log <- p2_log_open(s$LOG_DIR, as.Date(format(now, "%Y-%m-%d")))
   tryCatch({
     if ("--check" %in% args) return(p2_check(s, log))
+    if ("--ping" %in% args) return(p2_ping(s, log))
     if ("--dispatch" %in% args) {
       i <- match("--dispatch", args)
       if (length(args) < i + 2) stop("--dispatch needs SUBFOLDER FILE",
@@ -666,6 +733,32 @@ p2_tick_self_test <- function() {
         p2_dispatch(s6, "TdDir", f, log), 1L)
   check("{here} is this folder, with backslashes",
         grepl("\\\\tick.cmd$", p2_fill_command("{here}\\tick.cmd", list())), TRUE)
+
+  cat("\n--ping, both ways\n")
+  s7 <- s
+  s7$CONFIG_DIR <- file.path(tmp, "config7")
+  dir.create(s7$CONFIG_DIR)
+  dir.create(file.path(tmp, "inbox7"))
+  writeLines("Name,Folder,File,DelayMin,From,Until",
+             file.path(s7$CONFIG_DIR, "out.csv"))
+  writeLines(c("Name,Folder,File,From,Until",
+               paste0("luld_1,", tmp, "/inbox7,limitUpDown.csv,07:31,07:56")),
+             file.path(s7$CONFIG_DIR, "in.csv"))
+  writeLines("Name,Command,Needs,NotBefore,Until",
+             file.path(s7$CONFIG_DIR, "jobs.csv"))
+  pf <- file.path(tmp, "inbox7", "phase2-ping-ab-20261218-090000.txt")
+  writeLines("x", pf)
+  Sys.setFileTime(pf, as.POSIXct("2026-12-18 09:02:00"))
+  got <- character(0)
+  log7 <- p2_log_open(NULL, as.Date("2026-12-18"))
+  log7$ok <- function(m) got <<- c(got, m)
+  rc <- p2_ping(s7, log7, run = fake_sftp, now = as.POSIXct("2026-12-18 09:05:00"))
+  check("sends its own ping through the hub, prefixed",
+        c(rc, file.exists(file.path(tmp, "hub",
+                                    "99_phase2-ping-nova-20261218-090500.txt"))),
+        c(0L, 1L))
+  check("and reports AB's, with the minutes it took",
+        any(grepl("phase2-ping-ab-20261218-090000.txt.*2.0 min", got)), TRUE)
 
   cat("\nthe weekend\n")
   check("a Saturday does nothing",
