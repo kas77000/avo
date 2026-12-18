@@ -318,6 +318,7 @@ def check_setup(cfg, xf, log) -> int:
     return 0
 
 
+#  Anywhere in the name: a prefix left on the way shows as it is.
 PING_FROM_NOVA = re.compile(r"phase2-ping-nova-(\d{8}-\d{6})\.txt$")
 
 
@@ -350,7 +351,7 @@ def ping(cfg, xf, log, now=None, keep=5) -> int:
     for folder in sorted({i.folder for i in ins}):
         try:
             for n, mt in xf.listdir(folder):
-                m = PING_FROM_NOVA.match(n)
+                m = PING_FROM_NOVA.search(n)
                 if m:
                     sent = dt.datetime.strptime(m.group(1), "%Y%m%d-%H%M%S")
                     seen.append((sent, mt, folder, n))

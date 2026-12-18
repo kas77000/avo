@@ -383,7 +383,8 @@ p2_ping <- function(s, log, run = system2, now = Sys.time(), keep = 5) {
                      NULL
                    })
     if (is.null(ls)) return(1L)
-    pat <- "^phase2-ping-ab-([0-9]{8}-[0-9]{6})[.]txt$"
+    # Anywhere in the name: a prefix added on the way shows as it is.
+    pat <- "^.*phase2-ping-ab-([0-9]{8}-[0-9]{6})[.]txt$"
     ls <- ls[grepl(pat, ls$name), , drop = FALSE]
     if (!nrow(ls)) next
     sent <- as.POSIXct(sub(pat, "\\1", ls$name), format = "%Y%m%d-%H%M%S")
@@ -846,7 +847,7 @@ p2_tick_self_test <- function() {
              file.path(s7$CONFIG_DIR, "in.csv"))
   writeLines("Name,Command,Needs,NotBefore,Until",
              file.path(s7$CONFIG_DIR, "jobs.csv"))
-  pf <- file.path(tmp, "hub", "inbox7", "phase2-ping-ab-20261218-090000.txt")
+  pf <- file.path(tmp, "hub", "inbox7", "77_phase2-ping-ab-20261218-090000.txt")
   writeLines("x", pf)
   Sys.setFileTime(pf, as.POSIXct("2026-12-18 09:02:00"))
   got <- character(0)
@@ -859,6 +860,8 @@ p2_tick_self_test <- function() {
         c(0L, 1L))
   check("and reports AB's, with the minutes it took",
         any(grepl("phase2-ping-ab-20261218-090000.txt.*2.0 min", got)), TRUE)
+  check("a prefix added on the way is shown, so it can go in File",
+        any(grepl("77_phase2-ping-ab-", got)), TRUE)
 
   cat("\nthe weekend\n")
   check("a Saturday does nothing",
