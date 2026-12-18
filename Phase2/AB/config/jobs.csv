@@ -1,7 +1,7 @@
 Name,Command,Needs,NotBefore,Until
 luld_1,cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_1,,07:31,07:46
 luld_2,cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_2,,08:00,08:15
-luld_3,cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_3,,09:15,09:30
+luld_3,cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_3,,09:04,09:19
 luld_4,cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_4,,10:40,10:54
 luld_5,cd /d C:\path\to\Phase0\AB\LimitUpDown && python limit_up_down.py && python C:\path\to\Phase2\AB\tick.py --send luld_5,,10:55,11:10
 td_1,cd /d C:\path\to\Phase0\AB\TradingData && python trading_data.py && python C:\path\to\Phase2\AB\tick.py --send td_1,,05:30,05:45

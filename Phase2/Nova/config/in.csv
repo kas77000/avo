@@ -1,7 +1,7 @@
 Name,Folder,File,From,Until
 luld_1,C:/path/to/from_ab,limitUpDown.csv,07:31,07:56
 luld_2,C:/path/to/from_ab,limitUpDown.csv,08:00,08:25
-luld_3,C:/path/to/from_ab,limitUpDown.csv,09:15,09:40
+luld_3,C:/path/to/from_ab,limitUpDown.csv,09:04,09:29
 luld_4,C:/path/to/from_ab,limitUpDown.csv,10:40,11:05
 luld_5,C:/path/to/from_ab,limitUpDown.csv,10:55,11:20
 td_1,C:/path/to/from_ab,TradingData.csv,05:30,05:55

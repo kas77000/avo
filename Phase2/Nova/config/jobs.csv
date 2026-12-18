@@ -1,7 +1,7 @@
 Name,Command,Needs,NotBefore,Until
 luld_1,copy /y {in:luld_1} C:\path\to\Test\ && copy /y {in:luld_1} C:\path\to\Pilot\ && copy /y {in:luld_1} C:\path\to\Prod\,luld_1,07:31,08:01
 luld_2,copy /y {in:luld_2} C:\path\to\Test\ && copy /y {in:luld_2} C:\path\to\Pilot\ && copy /y {in:luld_2} C:\path\to\Prod\,luld_2,08:00,08:30
-luld_3,copy /y {in:luld_3} C:\path\to\Test\ && copy /y {in:luld_3} C:\path\to\Pilot\ && copy /y {in:luld_3} C:\path\to\Prod\,luld_3,09:15,09:45
+luld_3,copy /y {in:luld_3} C:\path\to\Test\ && copy /y {in:luld_3} C:\path\to\Pilot\ && copy /y {in:luld_3} C:\path\to\Prod\,luld_3,09:04,09:34
 luld_4,copy /y {in:luld_4} C:\path\to\Test\ && copy /y {in:luld_4} C:\path\to\Pilot\ && copy /y {in:luld_4} C:\path\to\Prod\,luld_4,10:40,11:10
 luld_5,copy /y {in:luld_5} C:\path\to\Test\ && copy /y {in:luld_5} C:\path\to\Pilot\ && copy /y {in:luld_5} C:\path\to\Prod\,luld_5,10:55,11:25
 td_1,copy /y {in:td_1} C:\path\to\pilot\ && copy /y {in:td_1} C:\path\to\prod\,td_1,05:30,06:00
