@@ -100,3 +100,12 @@ One mail each, once: `[Phase2] Nova LATE out NAME`, `LATE in NAME`,
 | `state/tick.lock` | a tick is running (taken as stale after 30 minutes) |
 | `logs/phase2-YYYYMMDD.log` | every tick's lines |
 | `logs/phase2-job-NAME-YYYYMMDD.log` | a job's own output |
+
+## copy_outputs.cmd
+
+A standalone helper, separate from the tick: it copies one
+`limitUpDown.csv` to the Test, pilot and prod `HistoData` folders and one
+`TradingData.csv` to the pilot and prod folders, each through a `.tmp`
+name then renamed. Set `LULD_IN`, `TD_IN` and `STATIC` (the share folder
+holding Test, pilot and prod) at the top, then double-click it; an empty
+input is skipped, and each copy prints `ok` or `XX`.
